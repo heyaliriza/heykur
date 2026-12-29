@@ -100,19 +100,19 @@ Liste hazırlamak istemezsen **Oyunlar** ekranında <kbd>A</kbd> ile seçip <kbd
 ## 🧭 Nasıl çalışır?
 
 ```mermaid
-flowchart LR
-    A[💾 USB disk<br/>salt okunur] --> B[🔍 Tarama]
-    L[📋 Liste] --> C[🧩 Eşleştirme]
-    B --> C --> D[📏 Boyut özeti] --> E[🔁 Kuyruk]
-    E --> F[Oyun] --> G[Güncelleme] --> H[DLC] --> I[🇹🇷 Yama]
-    I -. sıradaki oyun .-> E
+flowchart TB
+    A[💾 USB disk taranır] --> C[🧩 Liste paketlerle eşleşir]
+    L[📋 Oyun listen] --> C
+    C --> D[📏 Boyut ve boş alan hesaplanır]
+    D --> E[🔁 Sıradaki oyun: base → güncelleme → DLC → yama]
+    E --> S[✅ Sonuç ekranı]
 
     classDef mavi fill:#2f6bff,stroke:#1d3fb8,color:#fff
     classDef mor fill:#7a3cff,stroke:#4c1fb0,color:#fff
     classDef yesil fill:#22c55e,stroke:#15803d,color:#04210f
-    class A,B,L mavi
-    class C,D,E mor
-    class F,G,H,I yesil
+    class A,L mavi
+    class C,D mor
+    class E,S yesil
 ```
 
 - **Diskine dokunmaz.** USB disk her açılışta salt okunur bağlanır. Yazma yalnızca sen düzenleme modunu açınca ya da liste kaydetmeyi onaylayınca açılır.
