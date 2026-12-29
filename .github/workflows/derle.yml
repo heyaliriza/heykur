@@ -13,7 +13,7 @@ permissions:
 jobs:
   test:
     name: Birim testleri
-    runs-on: ubuntu-latest
+    runs-on: macos-latest # testler CommonCrypto kullanır
     steps:
       - uses: actions/checkout@v7
       - run: ./tests/run.sh

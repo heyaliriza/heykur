@@ -138,7 +138,7 @@ Docker (ya da OrbStack) ve git yeterli; devkitPro kurmak gerekmez.
 
 ```bash
 ./scripts/build.sh      # build/switch/toplu-yukleyici.nro
-./tests/run.sh          # birim testleri, konsol gerekmez
+./tests/run.sh          # birim testleri (macOS), konsol gerekmez
 ./scripts/preview.sh    # ekranları sahte diskle sanal ekranda dener
 ```
 
