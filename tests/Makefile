@@ -13,7 +13,7 @@ $(OUT)/core_tests: $(OBJECTS)
 	$(CXX) $(SANITIZE) $^ -lz -o $@
 $(OUT)/obj/%.o: %.cpp tests/Makefile
 	@mkdir -p $(@D)
-	$(CXX) -std=c++20 -Wall -Wextra -Werror -g -O1 $(SANITIZE) -MMD -MP -I. -isystem third_party/borealis/library/include \
+	$(CXX) -std=c++20 -Wall -Wextra -Wno-missing-field-initializers -Werror -g -O1 $(SANITIZE) -MMD -MP -I. -isystem third_party/borealis/library/include \
 	    -isystem third_party/zstd/lib -c $< -o $@
 $(OUT)/obj/zstd/%.o: third_party/zstd/%.c
 	@mkdir -p $(@D)

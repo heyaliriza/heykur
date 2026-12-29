@@ -15,21 +15,21 @@ jobs:
     name: Birim testleri
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: ./tests/run.sh
 
   derle:
     name: .nro
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: ./scripts/build.sh
       - name: Çıktıyı topla
         run: |
           mkdir -p cikti
           cp build/switch/toplu-yukleyici.nro cikti/
           (cd cikti && sha256sum toplu-yukleyici.nro > SHA256.txt && cat SHA256.txt)
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: heykur
           path: cikti/
@@ -44,10 +44,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Etiket CMakeLists.txt'teki sürümle aynı mı
         run: grep -q "project(toplu-yukleyici VERSION ${GITHUB_REF_NAME#v} " CMakeLists.txt
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: heykur
           path: cikti
