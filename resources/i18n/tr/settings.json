@@ -1,0 +1,12 @@
+{
+  "title": "Ayarlar",
+  "subtitle": "Yükleme bitince ya da hata olunca",
+  "sound": "Ses",
+  "sound_detail": "Bitince ve hata olunca farklı ses çalar",
+  "rumble": "Titreşim",
+  "rumble_detail": "Bitince bir kez, hata olunca iki kez titrer",
+  "sleep": "Bitince uyku modu",
+  "sleep_detail": "Kuyruk bitince 30 saniye bekler, vazgeçmezsen konsolu uyutur",
+  "on": "Açık",
+  "off": "Kapalı"
+}

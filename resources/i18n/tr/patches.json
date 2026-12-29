@@ -1,0 +1,19 @@
+{
+  "title": "Türkçe yamalar",
+  "subtitle": "{} yama  ·  SD karttaki atmosphere/contents klasörüne kopyalanır",
+  "copy": "Kopyala",
+  "copy_count": "Kopyala ({})",
+  "on_sd": "SD kartta var",
+  "no_id": "Klasör adında Title ID yok, hangi oyuna ait olduğu bilinmiyor",
+  "empty": "Yama bulunamadı",
+  "empty_detail": "Klasör adında oyunun Title ID'si olan, içinde romfs ya da exefs bulunan yamalar aranır",
+  "reading": "Yama dosyaları sayılıyor…",
+  "copying": "Yamalar SD karta kopyalanıyor…",
+  "cancelled": "Durduruldu. Kopyalanmış dosyalar SD kartta kaldı.",
+  "failed": "Yama kopyalanamadı: {} ({})\n\n{}",
+  "no_space": "SD kartta yer yok: yamalar {}, boş alan {}.",
+  "confirm_replace": "SD kartta bu yamalardan {} dosya zaten var. Üzerlerine yazılsın mı?",
+  "replace": "Üzerine yaz",
+  "done": "{} yama kopyalandı ve denetlendi.\n\nOyunu kapatıp yeniden aç, Türkçeyi oyunun kendi dil ayarından seç.\n\nListede yoksa konsol dilini İngilizce yap. Yama ile oyunun sürümü aynı olmalı.",
+  "nothing": "Bu yama klasöründe kopyalanacak dosya yok, hiçbir şey kopyalanmadı:\n\n{}"
+}

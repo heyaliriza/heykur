@@ -1,0 +1,189 @@
+diff --git a/source/fatfs/diskio.c b/source/fatfs/diskio.c
+index 6a0bb49..20d04c6 100644
+--- a/source/fatfs/diskio.c
++++ b/source/fatfs/diskio.c
+@@ -14,6 +14,91 @@
+ 
+ /* Reference for needed FATFS impl functions: http://irtos.sourceforge.net/FAT32_ChaN/doc/en/appnote.html#port */
+ 
++/*-----------------------------------------------------------------------*/
++/* Read cache                                                            */
++/*-----------------------------------------------------------------------*/
++/* FatFs walks directories, FATs and the exFAT bitmap one sector at a time. Issuing a SCSI command per sector takes minutes on big drives. */
++/* Small reads are served from aligned lines instead. Every access to a LUN is protected by the drive mutex, so no locking is needed here. */
++
++#define CACHE_LINE_SIZE     0x8000  /* 32 KiB. */
++#define CACHE_LINE_COUNT    64
++
++typedef struct {
++    u64 line[CACHE_LINE_COUNT];     /* Line index + 1. Zero if unused. */
++    u64 used[CACHE_LINE_COUNT];     /* Last use. */
++    u64 clock;
++    u8 data[CACHE_LINE_COUNT][CACHE_LINE_SIZE];
++} ReadCache;
++
++static const u8 *ff_cache_get_line(UsbHsFsDriveLogicalUnitContext *lun_ctx, u64 line)
++{
++    ReadCache *cache = (ReadCache*)lun_ctx->read_cache;
++    u32 line_blocks = (CACHE_LINE_SIZE / lun_ctx->block_length), slot = 0;
++    u64 start = (line * line_blocks), count = line_blocks;
++
++    if (!cache && !(cache = lun_ctx->read_cache = calloc(1, sizeof(ReadCache)))) return NULL;
++
++    for(u32 i = 0; i < CACHE_LINE_COUNT; i++)
++    {
++        if (cache->line[i] == (line + 1))
++        {
++            cache->used[i] = ++cache->clock;
++            return cache->data[i];
++        }
++
++        if (cache->used[i] < cache->used[slot]) slot = i;
++    }
++
++    /* The last line may be cut short by the end of the drive. */
++    if (start >= lun_ctx->block_count) return NULL;
++    if (count > (lun_ctx->block_count - start)) count = (lun_ctx->block_count - start);
++
++    cache->line[slot] = cache->used[slot] = 0;
++    if (!usbHsFsScsiReadLogicalUnitBlocks(lun_ctx, cache->data[slot], start, (u32)count)) return NULL;
++
++    cache->line[slot] = (line + 1);
++    cache->used[slot] = ++cache->clock;
++
++    return cache->data[slot];
++}
++
++static bool ff_cache_read(UsbHsFsDriveLogicalUnitContext *lun_ctx, u8 *buf, u64 block, u32 count)
++{
++    u32 block_length = lun_ctx->block_length, line_blocks = (CACHE_LINE_SIZE / block_length);
++
++    /* Big reads are already efficient and would only evict metadata. */
++    if (!line_blocks || count >= line_blocks || block >= lun_ctx->block_count || count > (lun_ctx->block_count - block)) return false;
++
++    while(count)
++    {
++        u32 offset = (u32)(block % line_blocks), n = (line_blocks - offset);
++        const u8 *data = ff_cache_get_line(lun_ctx, block / line_blocks);
++
++        if (!data) return false;
++        if (n > count) n = count;
++
++        memcpy(buf, data + ((size_t)offset * block_length), (size_t)n * block_length);
++        buf += ((size_t)n * block_length);
++        block += n;
++        count -= n;
++    }
++
++    return true;
++}
++
++static void ff_cache_invalidate(UsbHsFsDriveLogicalUnitContext *lun_ctx, u64 block, u32 count)
++{
++    ReadCache *cache = (ReadCache*)lun_ctx->read_cache;
++    u32 line_blocks = (CACHE_LINE_SIZE / lun_ctx->block_length);
++    if (!cache || !line_blocks || !count) return;
++
++    u64 first = (block / line_blocks), last = ((block + count - 1) / line_blocks);
++    for(u32 i = 0; i < CACHE_LINE_COUNT; i++)
++    {
++        if (cache->line[i] && (cache->line[i] - 1) >= first && (cache->line[i] - 1) <= last) cache->line[i] = cache->used[i] = 0;
++    }
++}
++
+ /*-----------------------------------------------------------------------*/
+ /* Get Drive Status                                                      */
+ /*-----------------------------------------------------------------------*/
+@@ -57,7 +142,8 @@ DRESULT ff_disk_read (
+ {
+     /* Read logical blocks using LUN context. */
+     UsbHsFsDriveLogicalUnitContext *lun_ctx = (UsbHsFsDriveLogicalUnitContext*)pdrv;
+-    return ((lun_ctx && usbHsFsScsiReadLogicalUnitBlocks(lun_ctx, buff, sector, count)) ? RES_OK : RES_PARERR);
++    /* A failed line read falls back to reading exactly what was asked for. */
++    return ((lun_ctx && (ff_cache_read(lun_ctx, buff, sector, count) || usbHsFsScsiReadLogicalUnitBlocks(lun_ctx, buff, sector, count))) ? RES_OK : RES_PARERR);
+ }
+ 
+ 
+@@ -74,6 +160,7 @@ DRESULT ff_disk_write (
+ {
+     /* Write logical blocks using LUN context. */
+     UsbHsFsDriveLogicalUnitContext *lun_ctx = (UsbHsFsDriveLogicalUnitContext*)pdrv;
++    if (lun_ctx) ff_cache_invalidate(lun_ctx, sector, count);
+     return ((lun_ctx && usbHsFsScsiWriteLogicalUnitBlocks(lun_ctx, buff, sector, count)) ? RES_OK : RES_PARERR);
+ }
+ 
+diff --git a/source/fatfs/ff.c b/source/fatfs/ff.c
+index 14c5127..fafa301 100644
+--- a/source/fatfs/ff.c
++++ b/source/fatfs/ff.c
+@@ -3225,7 +3225,7 @@ static FRESULT mount_volume (	/* FR_OK(0): successful, !=0: an error occurred */
+ 			if (cv != ++bcl) return FR_NO_FILESYSTEM;	/* Fragmented bitmap? */
+ 		}
+ 
+-		if (!fs->ro_flag) {
++		{	/* Read-only mounts need this as well, otherwise ff_getfree() reports zero free clusters */
+ 			fs->last_clst = fs->free_clst = 0xFFFFFFFF;		/* Invalidate cluster allocation information */
+ 			fs->fsi_flag = 0;	/* Enable to sync PercInUse value in VBR */
+ 		}
+@@ -3289,7 +3289,7 @@ static FRESULT mount_volume (	/* FR_OK(0): successful, !=0: an error occurred */
+ 		}
+ 		if (fs->fsize < (szbfat + (SS(fs) - 1)) / SS(fs)) return FR_NO_FILESYSTEM;	/* (BPB_FATSz must not be less than the size needed) */
+ 
+-		if (!fs->ro_flag) {
++		{	/* Read-only mounts need this as well, otherwise ff_getfree() reports zero free clusters */
+ 			/* Get FSInfo if available */
+ 			fs->last_clst = fs->free_clst = 0xFFFFFFFF;		/* Invalidate cluster allocation information */
+ 			fs->fsi_flag = 0x80;	/* Disable FSInfo by default */
+diff --git a/source/fatfs/ff_dev.c b/source/fatfs/ff_dev.c
+index b0bb639..435d7b1 100644
+--- a/source/fatfs/ff_dev.c
++++ b/source/fatfs/ff_dev.c
+@@ -586,8 +586,8 @@ static int ffdev_statvfs(struct _reent *r, const char *path, struct statvfs *buf
+ 
+     buf->f_bsize = fs_ctx->ssize;                                       /* Sector size. */
+     buf->f_frsize = fs_ctx->ssize;                                      /* Sector size. */
+-    buf->f_blocks = ((fs_ctx->n_fatent - 2) * (DWORD)fs_ctx->csize);    /* Total cluster count * cluster size in sectors. */
+-    buf->f_bfree = (free_clusters * (DWORD)fs_ctx->csize);              /* Free cluster count * cluster size in sectors. */
++    buf->f_blocks = ((fsblkcnt_t)(fs_ctx->n_fatent - 2) * fs_ctx->csize);/* Total cluster count * cluster size in sectors. */
++    buf->f_bfree = ((fsblkcnt_t)free_clusters * fs_ctx->csize);         /* Free cluster count * cluster size in sectors. */
+     buf->f_bavail = buf->f_bfree;                                       /* Free cluster count * cluster size in sectors. */
+     buf->f_files = 0;
+     buf->f_ffree = 0;
+diff --git a/source/usbhsfs_drive.c b/source/usbhsfs_drive.c
+index 5a2839e..e7266da 100644
+--- a/source/usbhsfs_drive.c
++++ b/source/usbhsfs_drive.c
+@@ -714,6 +714,7 @@ static void usbHsFsDriveDestroyLogicalUnitContext(UsbHsFsDriveLogicalUnitContext
+     if (stop_lun) usbHsFsScsiStopDriveLogicalUnit(lun_ctx_ptr);
+ 
+     /* Free context. */
++    free(lun_ctx_ptr->read_cache);
+     free(lun_ctx_ptr);
+     lun_ctx_ptr = *lun_ctx = NULL;
+ }
+diff --git a/source/usbhsfs_drive_datatypes.h b/source/usbhsfs_drive_datatypes.h
+index 6e4d69a..55f82b4 100644
+--- a/source/usbhsfs_drive_datatypes.h
++++ b/source/usbhsfs_drive_datatypes.h
+@@ -64,6 +64,7 @@ struct _UsbHsFsDriveLogicalUnitContext {
+     u64 block_count;                                        ///< Logical block count. Retrieved via SCSI Read Capacity command. Must be non-zero.
+     u32 block_length;                                       ///< Logical block length (bytes). Retrieved via SCSI Read Capacity command. Must be non-zero.
+     u64 capacity;                                           ///< LUN capacity (block count times block length).
++    void *read_cache;                                       ///< Small read cache used by FatFs diskio. Dynamically allocated on first use, may be NULL.
+     u32 lun_fs_count;                                       ///< Number of mounted filesystems stored in this LUN.
+     UsbHsFsDriveLogicalUnitFileSystemContext **lun_fs_ctx;  ///< Dynamically allocated pointer array of 'lun_fs_count' filesystem contexts.
+ };
+diff --git a/source/usbhsfs_scsi.c b/source/usbhsfs_scsi.c
+index 56bb0f9..dd435df 100644
+--- a/source/usbhsfs_scsi.c
++++ b/source/usbhsfs_scsi.c
+@@ -623,7 +623,8 @@ bool usbHsFsScsiReadLogicalUnitBlocks(UsbHsFsDriveLogicalUnitContext *lun_ctx, v
+     u8 lun = lun_ctx->lun, *data_buf = (u8*)buf;
+     u64 cur_block_addr = block_addr, data_transferred = 0;
+     u32 block_length = lun_ctx->block_length, cmd_max_block_count = 0, buf_block_count = (USB_XFER_BUF_SIZE / block_length), max_block_count_per_loop = 0;
+-    bool fua = lun_ctx->fua_supported, long_lba = lun_ctx->long_lba, cmd = false;
++    /* FUA makes the drive skip its own read-ahead cache, which costs a full platter rotation per command. It is only needed for writes. */
++    bool fua = false, long_lba = lun_ctx->long_lba, cmd = false;
+ 
+     /* Set max block count per Read command. */
+     /* Short LBA LUNs: this is just SCSI_RW10_MAX_BLOCK_COUNT. */

@@ -1,0 +1,63 @@
+<brls:AppletFrame headerHidden="true" footerHidden="false">
+    <brls:Box
+        id="list/root"
+        width="auto"
+        height="auto"
+        grow="1.0"
+        axis="column"
+        paddingTop="18"
+        paddingLeft="56"
+        paddingRight="56">
+
+        <app:Banner marginLeft="8" marginRight="8" marginBottom="8" />
+
+        <brls:Box width="auto" height="56" axis="row" alignItems="center" marginLeft="8" marginRight="8" marginBottom="12">
+            <brls:Box width="auto" height="auto" axis="column" grow="1.0" shrink="1.0">
+                <brls:Label id="list/title" width="auto" height="auto" fontSize="30" singleLine="true" />
+                <brls:Label id="list/subtitle" width="auto" height="auto" fontSize="18" marginTop="6"
+                    textColor="@theme/app/subtle" singleLine="true" />
+            </brls:Box>
+            <brls:Box id="list/chip" width="auto" height="36" axis="row" alignItems="center" cornerRadius="18"
+                paddingLeft="16" paddingRight="16" marginLeft="24" shrink="0">
+                <brls:Label id="list/chip_text" width="auto" height="auto" fontSize="17" singleLine="true" />
+            </brls:Box>
+        </brls:Box>
+
+        <brls:Box id="list/panel" width="auto" height="auto" axis="column" cornerRadius="20" padding="22" paddingLeft="28"
+            paddingRight="28" marginBottom="18" backgroundColor="@theme/app/card">
+            <brls:Box width="auto" height="auto" axis="row" alignItems="center">
+                <brls:Label id="list/panel_title" width="auto" height="auto" grow="1.0" shrink="1.0" fontSize="22"
+                    singleLine="true" />
+                <brls:Label id="list/panel_detail" width="auto" height="auto" fontSize="18" marginLeft="24" shrink="0"
+                    textColor="@theme/app/subtle" singleLine="true" />
+            </brls:Box>
+            <brls:Box width="auto" height="8" axis="row" cornerRadius="4" marginTop="12" backgroundColor="@theme/app/track">
+                <brls:Box id="list/panel_bar" width="1%" height="8" cornerRadius="4" backgroundColor="@theme/app/accent" />
+            </brls:Box>
+            <brls:Box width="auto" height="auto" axis="row" alignItems="center" marginTop="18">
+                <brls:Label id="list/panel_total" width="auto" height="auto" grow="1.0" shrink="1.0" fontSize="18"
+                    singleLine="true" />
+                <brls:Label id="list/panel_speed" width="auto" height="auto" fontSize="18" marginLeft="24" shrink="0"
+                    textColor="@theme/app/subtle" singleLine="true" />
+            </brls:Box>
+            <brls:Box width="auto" height="8" axis="row" cornerRadius="4" marginTop="12" backgroundColor="@theme/app/track">
+                <brls:Box id="list/panel_total_bar" width="1%" height="8" cornerRadius="4"
+                    backgroundColor="@theme/app/accent" />
+            </brls:Box>
+        </brls:Box>
+
+        <!-- Liste kendi kutusunda durmalı: borealis, listenin üst kutudaki Y
+             konumunu kaydırmaya ekler ve ilk satırları ekran dışı sanıp siler. -->
+        <brls:Box width="auto" height="auto" grow="1.0" shrink="1.0" axis="column">
+            <brls:RecyclerFrame id="list/rows" width="auto" height="auto" grow="1.0" />
+            <brls:Box id="list/loading" positionType="absolute" positionTop="0" positionLeft="0" width="100%" height="100%"
+                axis="column" alignItems="center" justifyContent="center" focusable="true" hideHighlight="true">
+                <brls:ProgressSpinner width="72" height="72" />
+                <brls:Label id="list/loading_text" width="auto" height="auto" fontSize="22" marginTop="24"
+                    horizontalAlign="center" />
+                <brls:Label id="list/loading_detail" width="auto" height="auto" fontSize="18" marginTop="10"
+                    textColor="@theme/app/subtle" horizontalAlign="center" />
+            </brls:Box>
+        </brls:Box>
+    </brls:Box>
+</brls:AppletFrame>

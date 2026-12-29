@@ -1,0 +1,56 @@
+name: Derle ve test et
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Birim testleri
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./tests/run.sh
+
+  derle:
+    name: .nro
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./scripts/build.sh
+      - name: Çıktıyı topla
+        run: |
+          mkdir -p cikti
+          cp build/switch/toplu-yukleyici.nro cikti/
+          (cd cikti && sha256sum toplu-yukleyici.nro > SHA256.txt && cat SHA256.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: heykur
+          path: cikti/
+          if-no-files-found: error
+
+  # v0.9.4 gibi bir etiket gönderilince taslak sürüm açar; yayımlamak elle yapılır.
+  surum:
+    name: Taslak sürüm
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test, derle]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Etiket CMakeLists.txt'teki sürümle aynı mı
+        run: grep -q "project(toplu-yukleyici VERSION ${GITHUB_REF_NAME#v} " CMakeLists.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: heykur
+          path: cikti
+      - run: gh release create "$GITHUB_REF_NAME" cikti/toplu-yukleyici.nro cikti/SHA256.txt --draft --verify-tag --title "HeyKur ${GITHUB_REF_NAME#v}" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

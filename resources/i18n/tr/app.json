@@ -1,0 +1,17 @@
+{
+  "title": "HeyKur",
+  "applet_dialog": "Uygulama applet modunda açıldı.\n\nBu modda bellek kısıtlı olduğu için yükleme yapılmaz. Tam mod için uygulamayı ana ekran simgesinden aç ya da bir oyunu başlatırken R'yi basılı tut.",
+  "drive_removed": "Disk çıkarıldı",
+  "drive_removed_detail": "Yeniden takınca liste kendiliğinden gelir",
+  "loading": "Okunuyor…",
+  "stopping": "Durduruluyor…",
+  "back": "Geri",
+  "cancel": "Vazgeç",
+  "ok": "Tamam",
+  "select": "Seç",
+  "open": "Aç",
+  "remove": "Çıkar",
+  "restore": "Geri al",
+  "details": "Ayrıntı",
+  "no_storage": "okunamadı"
+}

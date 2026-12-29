@@ -1,0 +1,19 @@
+{
+  "counts": "Bulundu {}  ·  Emin değilim {}  ·  Bulunamadı {}",
+  "found": "Bulundu",
+  "unsure": "Emin değilim",
+  "missing": "Bulunamadı",
+  "candidates": "{} aday var, seçmek için A",
+  "no_candidate": "Diskte benzer adlı oyun yok",
+  "id_missing": "Bu Title ID diskte yok",
+  "none_chosen": "“Hiçbiri” seçildi, değiştirmek için A",
+  "choose": "Bu satır hangi oyun?",
+  "none": "Hiçbiri",
+  "none_detail": "Satır Bulunamadı grubuna geçer",
+  "summary": "Boyut özeti",
+  "nothing": "Bulunan oyun yok",
+  "unsure_confirm": "{} satır için oyun seçmedin. Bunlar özete girmeyecek.\n\nDevam edilsin mi?",
+  "continue": "Devam et",
+  "missing_saved": "{} ad missing.txt dosyasına yazıldı",
+  "missing_failed": "missing.txt SD karta yazılamadı"
+}

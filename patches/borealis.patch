@@ -1,0 +1,205 @@
+diff --git a/library/include/borealis/views/hint.hpp b/library/include/borealis/views/hint.hpp
+index 101fc46..c3c6ec5 100644
+--- a/library/include/borealis/views/hint.hpp
++++ b/library/include/borealis/views/hint.hpp
+@@ -31,8 +31,15 @@ class Hint : public Box
+     Hint(std::shared_ptr<Action> action, bool allowAButtonTouch = false);
+     static std::string getKeyIcon(ControllerButton button, bool ignoreKeysSwap = false);
+ 
++    ControllerButton getButton() const { return static_cast<ControllerButton>(action->getButton()); }
++    // Shows another action of the same button without rebuilding the view.
++    void setAction(std::shared_ptr<Action> action);
++
+   private:
++    void refresh();
++
+     std::shared_ptr<Action> action;
++    bool usable = true;
+ 
+     BRLS_BIND(Label, icon, "icon");
+     BRLS_BIND(Label, hint, "hint");
+diff --git a/library/lib/core/application.cpp b/library/lib/core/application.cpp
+index 1283138..dff7c20 100644
+--- a/library/lib/core/application.cpp
++++ b/library/lib/core/application.cpp
+@@ -944,6 +944,15 @@ bool Application::popActivity(TransitionAnimation animation, std::function<void(
+         Application::focusStack.pop_back();
+     }
+ 
++    // The view on the focus stack may have been hidden or recycled while it was
++    // covered; focus must not stay in the activity that is about to be deleted.
++    if (toShow && Application::currentFocus && Application::currentFocus->getParentActivity() == last)
++    {
++        Application::giveFocus(toShow->getContentView());
++        if (Application::currentFocus->getParentActivity() == last)
++            Application::currentFocus = nullptr;
++    }
++
+     // Hide animation (and show previous activity, if any)
+     last->hide([last, cb, free]()
+         {
+diff --git a/library/lib/core/thread.cpp b/library/lib/core/thread.cpp
+index 3a5162b..195a7f1 100644
+--- a/library/lib/core/thread.cpp
++++ b/library/lib/core/thread.cpp
+@@ -204,7 +204,7 @@ void* Threading::task_loop(void* a)
+             task();
+         }
+ 
+-        retro_sleep(500);
++        retro_sleep(10); // was 500: every folder opened up to half a second late
+     }
+     return NULL;
+ }
+diff --git a/library/lib/views/dialog.cpp b/library/lib/views/dialog.cpp
+index 33744bf..05df093 100644
+--- a/library/lib/views/dialog.cpp
++++ b/library/lib/views/dialog.cpp
+@@ -42,7 +42,7 @@ const std::string dialogXML = R"xml(
+             height="auto"
+             headerHidden="true"
+             footerHidden="true"
+-            cornerRadius="4"
++            cornerRadius="18"
+             backgroundColor="@theme/brls/background">
+ 
+             <brls:Box
+@@ -73,7 +73,7 @@ const std::string dialogXML = R"xml(
+                     focusable="true"
+                     justifyContent="center"
+                     alignItems="center"
+-                    highlightCornerRadius="6"
++                    highlightCornerRadius="18"
+                     fontSize="@style/brls/dialog/fontSize"
+                     style="borderless"
+                     textColor="@theme/brls/accent"
+@@ -98,7 +98,7 @@ const std::string dialogXML = R"xml(
+                         focusable="true"
+                         justifyContent="center"
+                         alignItems="center"
+-                        highlightCornerRadius="6"
++                        highlightCornerRadius="18"
+                         text="Continue"
+                         style="borderless"
+                         fontSize="@style/brls/dialog/fontSize"
+@@ -120,7 +120,7 @@ const std::string dialogXML = R"xml(
+                         focusable="true"
+                         justifyContent="center"
+                         alignItems="center"
+-                        highlightCornerRadius="6"
++                        highlightCornerRadius="18"
+                         text="Continue"
+                         style="borderless"
+                         fontSize="@style/brls/dialog/fontSize"
+diff --git a/library/lib/views/hint.cpp b/library/lib/views/hint.cpp
+index 2a6ae1d..5b3ea9c 100644
+--- a/library/lib/views/hint.cpp
++++ b/library/lib/views/hint.cpp
+@@ -61,22 +61,37 @@ Hint::Hint(std::shared_ptr<Action> action, bool allowAButtonTouch)
+     this->setFocusable(false);
+ 
+     icon->setText(getKeyIcon(static_cast<ControllerButton>(action->getButton())));
+-    hint->setText(action->getHintText());
+ 
+-    if ((action->getButton() != BUTTON_A || allowAButtonTouch) && action->isAvailable() && !Application::isInputBlocks())
++    if (action->getButton() != BUTTON_A || allowAButtonTouch)
+     {
+-        this->addGestureRecognizer(new TapGestureRecognizer(this, [this, action]()
++        this->addGestureRecognizer(new TapGestureRecognizer(this, [this]()
+         {
+-            action->getActionListener()(this);
++            const auto current = this->action; // may be replaced while it runs
++            if (current->isAvailable() && !Application::isInputBlocks())
++                current->getActionListener()(this);
+         }));
+     }
+ 
+-    if (!action->isAvailable() || Application::isInputBlocks())
+-    {
+-        Theme theme = Application::getTheme();
+-        icon->setTextColor(theme["brls/text_disabled"]);
+-        hint->setTextColor(theme["brls/text_disabled"]);
+-    }
++    refresh();
++}
++
++void Hint::setAction(std::shared_ptr<Action> action)
++{
++    this->action = std::move(action);
++    refresh();
++}
++
++void Hint::refresh()
++{
++    hint->setText(action->getHintText());
++
++    const bool now = action->isAvailable() && !Application::isInputBlocks();
++    if (now == usable)
++        return;
++    usable = now;
++    const NVGcolor color = Application::getTheme()[usable ? "brls/text" : "brls/text_disabled"];
++    icon->setTextColor(color);
++    hint->setTextColor(color);
+ }
+ 
+ std::string Hint::getKeyIcon(ControllerButton button, bool ignoreKeysSwap)
+@@ -187,9 +202,6 @@ void Hints::refillHints(View* focusView)
+     if (!focusView)
+         return;
+ 
+-    // todo: 做一个缓存，可以节约 Hint 组件生成
+-    clearViews();
+-
+     std::set<ControllerButton> addedButtons; // we only ever want one action per key
+     std::vector<std::shared_ptr<Action> > actions;
+ 
+@@ -231,6 +243,19 @@ void Hints::refillHints(View* focusView)
+     // Sort the actions
+     std::stable_sort(actions.begin(), actions.end(), actionsSortFunc);
+ 
++    // Focus moves usually keep the same buttons: rebuilding every hint (XML parsing,
++    // text measuring and a full layout each) made lists stutter on the console.
++    const auto& shown = getChildren();
++    const bool same   = std::equal(shown.begin(), shown.end(), actions.begin(), actions.end(), [](View* view, const std::shared_ptr<Action>& action)
++        { return static_cast<Hint*>(view)->getButton() == static_cast<ControllerButton>(action->getButton()); });
++    if (same)
++    {
++        for (size_t i = 0; i < actions.size(); i++)
++            static_cast<Hint*>(shown[i])->setAction(actions[i]);
++        return;
++    }
++
++    clearViews();
+     for (auto action : actions)
+     {
+         Hint* hint = new Hint(action, allowAButtonTouch);
+diff --git a/library/lib/views/label.cpp b/library/lib/views/label.cpp
+index fcce14f..b37d1ac 100644
+--- a/library/lib/views/label.cpp
++++ b/library/lib/views/label.cpp
+@@ -345,6 +345,9 @@ std::string Label::STConverter(const std::string& text)
+ 
+ void Label::setText(const std::string& text)
+ {
++    if (text == this->fullText)
++        return; // same text: no new layout of the whole screen
++
+ #ifdef OPENCC
+     static bool trans = Application::getLocale() == LOCALE_ZH_HANT || Application::getLocale() == LOCALE_ZH_TW;
+     if (trans && OPENCC_ON)
+diff --git a/library/lib/views/recycler.cpp b/library/lib/views/recycler.cpp
+index 8e6acb3..e79a99e 100644
+--- a/library/lib/views/recycler.cpp
++++ b/library/lib/views/recycler.cpp
+@@ -531,7 +531,10 @@ void RecyclerFrame::onLayout()
+ {
+     ScrollingFrame::onLayout();
+     this->contentBox->setWidth(this->getWidth());
+-    if (checkWidth())
++    // checkWidth() keeps its last width in a static, so a list whose very first
++    // layout already has its final width would otherwise never load.
++    const bool widthChanged = checkWidth();
++    if (widthChanged || (!layouted && getWidth() > 0))
+     {
+         layouted = true;
+         reloadData();

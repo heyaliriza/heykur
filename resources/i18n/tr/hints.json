@@ -1,0 +1,16 @@
+{
+  "ok": "Tamam",
+  "cancel": "Vazgeç",
+  "back": "Geri",
+  "exit": "Çık",
+  "exit_hint": "Uygulamadan çıkılsın mı?",
+  "open": "Aç",
+  "on": "Açık",
+  "off": "Kapalı",
+  "delete": "Sil",
+  "save": "Kaydet",
+  "input": "Yaz…",
+  "submit": "Gönder",
+  "left": "Sol",
+  "right": "Sağ"
+}

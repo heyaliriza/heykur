@@ -1,0 +1,25 @@
+<brls:Box
+    width="auto"
+    height="76"
+    axis="row"
+    alignItems="center"
+    focusable="true"
+    cornerRadius="14"
+    highlightCornerRadius="14"
+    paddingLeft="14"
+    paddingRight="30">
+
+    <brls:Box id="row/badge" width="46" height="46" axis="row" alignItems="center" justifyContent="center"
+        cornerRadius="13" marginRight="18" shrink="0">
+        <brls:Label id="row/icon" width="auto" height="auto" fontSize="25" marginTop="7" />
+    </brls:Box>
+
+    <brls:Box width="auto" height="auto" axis="column" grow="1.0" shrink="1.0">
+        <brls:Label id="row/title" width="auto" height="auto" fontSize="22" singleLine="true" />
+        <brls:Label id="row/subtitle" width="auto" height="auto" fontSize="16" marginTop="5"
+            textColor="@theme/app/subtle" singleLine="true" />
+    </brls:Box>
+
+    <brls:Label id="row/detail" width="auto" height="auto" marginLeft="24" fontSize="18" shrink="0"
+        textColor="@theme/app/subtle" singleLine="true" horizontalAlign="right" />
+</brls:Box>

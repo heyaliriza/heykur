@@ -1,0 +1,19 @@
+{
+  "subtitle": "Bu ekran açıkken SD kart PC'de görünür",
+  "waiting": "PC bekleniyor",
+  "connected": "PC bağlı",
+  "plug": "Konsolu USB-C kablosuyla PC'ye tak",
+  "plug_detail": "PC'de “Nintendo Switch” adlı aygıt açılır. Kablo veri taşıyan türden olmalı",
+  "ready": "SD kart PC'de açık",
+  "ready_detail": "Listeler: switch/toplu-yukleyici/lists  ·  Yamalar: atmosphere/contents",
+  "mac": "Mac kullanıyorsan",
+  "mac_detail": "Finder bu bağlantıyı göstermez, OpenMTP gibi bir MTP programı gerekir",
+  "to_console": "PC → SD kart",
+  "to_pc": "SD kart → PC",
+  "incomplete": "yarım kaldı",
+  "failed": "USB bağlantısı açılamadı (0x{:X})",
+  "failed_detail": "Başka bir USB aktarım programı açıksa kapat, uygulamayı yeniden başlat",
+  "exit_blocked": "Önce aktarımın bitmesini bekle",
+  "confirm_stop": "“{}” aktarılıyor.\n\nBağlantı kapatılırsa bu dosya yarım kalır ve silinir.",
+  "stop": "Kapat"
+}

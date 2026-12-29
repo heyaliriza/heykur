@@ -1,0 +1,18 @@
+{
+  "title": "Yüklü oyunlar",
+  "reading": "Yüklü oyunlar okunuyor…",
+  "read_error": "Yüklü oyunlar okunamadı (hata 0x{:X})",
+  "empty": "Konsolda yüklü oyun yok",
+  "by_name": "Ada göre",
+  "by_size": "Boyuta göre",
+  "selected": "{} seçili  ·  {}",
+  "remove": "Kaldır",
+  "remove_count": "Kaldır ({})",
+  "running": "Şu an açık, kaldırılamaz",
+  "more": "ve {} oyun daha",
+  "confirm": "{} oyun konsoldan kaldırılsın mı? {} yer açılır.\n\n{}\n\nUpdate ve DLC'leri de silinir, geri alınamaz. Kayıt dosyalarına ve USB diske dokunulmaz.",
+  "removing": "Oyunlar kaldırılıyor…",
+  "removed": "{} oyun kaldırıldı",
+  "failed": "{} oyun kaldırıldı. Kaldırılamayanlar:",
+  "failed_item": "{} (hata 0x{:X})"
+}

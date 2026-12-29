@@ -1,0 +1,112 @@
+<brls:AppletFrame headerHidden="true" footerHidden="false">
+    <brls:Box width="auto" height="auto" grow="1.0" axis="column" paddingTop="18" paddingLeft="64" paddingRight="64">
+
+        <app:Banner marginBottom="8" />
+
+        <brls:Box width="auto" height="44" axis="row" alignItems="center" marginBottom="14">
+            <brls:Label width="auto" height="auto" grow="1.0" fontSize="32" text="@i18n/app/title" singleLine="true" />
+            <brls:Box id="home/chip" width="auto" height="36" axis="row" alignItems="center" cornerRadius="18"
+                paddingLeft="16" paddingRight="16" shrink="0">
+                <brls:Label id="home/chip_text" width="auto" height="auto" fontSize="17" singleLine="true" />
+            </brls:Box>
+        </brls:Box>
+
+        <brls:Box id="home/card" width="auto" height="120" axis="row" alignItems="center" focusable="true"
+            cornerRadius="20" highlightCornerRadius="20" backgroundColor="@theme/app/card" paddingLeft="30"
+            paddingRight="34" marginBottom="18">
+            <brls:Box width="68" height="68" axis="row" alignItems="center" justifyContent="center" cornerRadius="22"
+                backgroundColor="@theme/app/accent_soft" marginRight="26" shrink="0">
+                <brls:Label width="auto" height="auto" fontSize="36" marginTop="10" textColor="@theme/app/accent" text="&#xE875;" />
+            </brls:Box>
+            <brls:Box width="auto" height="auto" axis="column" grow="1.0" shrink="1.0">
+                <brls:Label id="home/drive_title" width="auto" height="auto" fontSize="26" singleLine="true" />
+                <brls:Label id="home/drive_detail" width="auto" height="auto" fontSize="18" marginTop="8"
+                    textColor="@theme/app/subtle" singleLine="true" />
+                <brls:Box id="home/track" width="auto" height="8" axis="row" cornerRadius="4" marginTop="12"
+                    backgroundColor="@theme/app/track">
+                    <brls:Box id="home/used" width="1%" height="8" cornerRadius="4" backgroundColor="@theme/app/accent" />
+                </brls:Box>
+            </brls:Box>
+            <brls:Label id="home/space" width="auto" height="auto" fontSize="20" marginLeft="32" shrink="0"
+                textColor="@theme/app/subtle" singleLine="true" horizontalAlign="right" />
+        </brls:Box>
+
+        <brls:Box width="auto" height="152" axis="row" marginBottom="16">
+            <brls:Box id="home/lists" width="273" height="152" axis="column" justifyContent="center" focusable="true"
+                cornerRadius="20" highlightCornerRadius="20" backgroundColor="@theme/app/card" paddingLeft="24"
+                paddingRight="14" marginRight="20">
+                <brls:Label width="auto" height="auto" fontSize="38" marginBottom="6" textColor="@theme/app/accent"
+                    text="&#xE896;" />
+                <brls:Label width="auto" height="auto" fontSize="22" text="@i18n/home/lists" singleLine="true" />
+                <brls:Label width="auto" height="auto" fontSize="16" marginTop="7" textColor="@theme/app/subtle"
+                    text="@i18n/home/lists_detail" singleLine="true" />
+            </brls:Box>
+            <brls:Box id="home/games" width="273" height="152" axis="column" justifyContent="center" focusable="true"
+                cornerRadius="20" highlightCornerRadius="20" backgroundColor="@theme/app/card" paddingLeft="24"
+                paddingRight="14" marginRight="20">
+                <brls:Label width="auto" height="auto" fontSize="38" marginBottom="6" textColor="@theme/app/accent"
+                    text="&#xE338;" />
+                <brls:Label width="auto" height="auto" fontSize="22" text="@i18n/home/games" singleLine="true" />
+                <brls:Label width="auto" height="auto" fontSize="16" marginTop="7" textColor="@theme/app/subtle"
+                    text="@i18n/home/games_detail" singleLine="true" />
+            </brls:Box>
+            <brls:Box id="home/patches" width="273" height="152" axis="column" justifyContent="center" focusable="true"
+                cornerRadius="20" highlightCornerRadius="20" backgroundColor="@theme/app/card" paddingLeft="24"
+                paddingRight="14" marginRight="20">
+                <brls:Label width="auto" height="auto" fontSize="38" marginBottom="6" textColor="@theme/app/accent"
+                    text="&#xE8E2;" />
+                <brls:Label width="auto" height="auto" fontSize="22" text="@i18n/home/patches" singleLine="true" />
+                <brls:Label width="auto" height="auto" fontSize="16" marginTop="7" textColor="@theme/app/subtle"
+                    text="@i18n/home/patches_detail" singleLine="true" />
+            </brls:Box>
+            <brls:Box id="home/installed" width="273" height="152" axis="column" justifyContent="center" focusable="true"
+                cornerRadius="20" highlightCornerRadius="20" backgroundColor="@theme/app/card" paddingLeft="24"
+                paddingRight="14">
+                <brls:Label width="auto" height="auto" fontSize="38" marginBottom="6" textColor="@theme/app/accent"
+                    text="&#xE5C3;" />
+                <brls:Label width="auto" height="auto" fontSize="22" text="@i18n/home/installed" singleLine="true" />
+                <brls:Label width="auto" height="auto" fontSize="16" marginTop="7" textColor="@theme/app/subtle"
+                    text="@i18n/home/installed_detail" singleLine="true" />
+            </brls:Box>
+        </brls:Box>
+
+        <brls:Box width="auto" height="152" axis="row">
+            <brls:Box id="home/files" width="273" height="152" axis="column" justifyContent="center" focusable="true"
+                cornerRadius="20" highlightCornerRadius="20" backgroundColor="@theme/app/card" paddingLeft="24"
+                paddingRight="14" marginRight="20">
+                <brls:Label width="auto" height="auto" fontSize="38" marginBottom="6" textColor="@theme/app/accent"
+                    text="&#xE2C7;" />
+                <brls:Label width="auto" height="auto" fontSize="22" text="@i18n/home/files" singleLine="true" />
+                <brls:Label width="auto" height="auto" fontSize="16" marginTop="7" textColor="@theme/app/subtle"
+                    text="@i18n/home/files_detail" singleLine="true" />
+            </brls:Box>
+            <brls:Box id="home/pc" width="273" height="152" axis="column" justifyContent="center" focusable="true"
+                cornerRadius="20" highlightCornerRadius="20" backgroundColor="@theme/app/card" paddingLeft="24"
+                paddingRight="14" marginRight="20">
+                <brls:Label width="auto" height="auto" fontSize="38" marginBottom="6" textColor="@theme/app/accent"
+                    text="&#xE30A;" />
+                <brls:Label width="auto" height="auto" fontSize="22" text="@i18n/home/pc" singleLine="true" />
+                <brls:Label width="auto" height="auto" fontSize="16" marginTop="7" textColor="@theme/app/subtle"
+                    text="@i18n/home/pc_detail" singleLine="true" />
+            </brls:Box>
+            <brls:Box id="home/shortcut" width="273" height="152" axis="column" justifyContent="center" focusable="true"
+                cornerRadius="20" highlightCornerRadius="20" backgroundColor="@theme/app/card" paddingLeft="24"
+                paddingRight="14" marginRight="20">
+                <brls:Label width="auto" height="auto" fontSize="38" marginBottom="6" textColor="@theme/app/accent"
+                    text="&#xE88A;" />
+                <brls:Label width="auto" height="auto" fontSize="22" text="@i18n/home/shortcut" singleLine="true" />
+                <brls:Label width="auto" height="auto" fontSize="16" marginTop="7" textColor="@theme/app/subtle"
+                    text="@i18n/home/shortcut_detail" singleLine="true" />
+            </brls:Box>
+            <brls:Box id="home/settings" width="273" height="152" axis="column" justifyContent="center" focusable="true"
+                cornerRadius="20" highlightCornerRadius="20" backgroundColor="@theme/app/card" paddingLeft="24"
+                paddingRight="14">
+                <brls:Label width="auto" height="auto" fontSize="38" marginBottom="6" textColor="@theme/app/accent"
+                    text="&#xE8B8;" />
+                <brls:Label width="auto" height="auto" fontSize="22" text="@i18n/home/settings" singleLine="true" />
+                <brls:Label width="auto" height="auto" fontSize="16" marginTop="7" textColor="@theme/app/subtle"
+                    text="@i18n/home/settings_detail" singleLine="true" />
+            </brls:Box>
+        </brls:Box>
+    </brls:Box>
+</brls:AppletFrame>

@@ -1,0 +1,30 @@
+# Arayüzü Linux'ta sahte diskle açar; .nro derlemesinin parçası değildir.
+cmake_minimum_required(VERSION 3.21)
+set(ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../..)
+set(BOREALIS_LIBRARY ${ROOT}/third_party/borealis/library)
+set(PLATFORM_DESKTOP ON CACHE BOOL "" FORCE)
+set(USE_GLFW ON CACHE BOOL "" FORCE)
+include(${BOREALIS_LIBRARY}/cmake/commonOption.cmake)
+include(${BOREALIS_LIBRARY}/cmake/toolchain.cmake)
+project(preview LANGUAGES C CXX)
+add_compile_options(-fsanitize=address -fno-omit-frame-pointer)
+add_link_options(-fsanitize=address)
+set(BRLS_RESOURCES_DIR ${CMAKE_BINARY_DIR})
+add_subdirectory(${BOREALIS_LIBRARY} borealis)
+# Yazı dokusu 512'den başlayıp her dolduğunda büyür ve bütün harfler yeniden çizilirdi: gezinirken takılma.
+target_compile_definitions(borealis PRIVATE NVG_INIT_FONTIMAGE_SIZE=2048)
+include(${ROOT}/cmake/zstd.cmake)
+file(GLOB ZSTD_COMPRESS ${ZSTD_LIB}/compress/*.c) # senaryolar kendi NSZ'lerini üretir
+target_sources(zstd-decoder PRIVATE ${ZSTD_COMPRESS})
+file(GLOB APP_SOURCES CONFIGURE_DEPENDS ${ROOT}/core/*.cpp ${ROOT}/install/*.cpp ${ROOT}/mtp/*.cpp ${ROOT}/ui/*.cpp)
+add_executable(preview main.cpp ${APP_SOURCES} ${ROOT}/platform/directory_reader.cpp ${ROOT}/platform/file_ops.cpp
+    ${ROOT}/platform/package_reader.cpp ${ROOT}/platform/patch_copy.cpp ${ROOT}/platform/queue_file.cpp ${ROOT}/platform/scanner.cpp ${ROOT}/platform/text_file.cpp)
+set_target_properties(preview PROPERTIES CXX_STANDARD 20)
+target_compile_definitions(preview PRIVATE APP_VERSION="onizleme")
+target_include_directories(preview PRIVATE ${ROOT})
+file(GLOB LOGO_FILES CONFIGURE_DEPENDS ${ROOT}/assets/logo/*.png)
+set_source_files_properties(${ROOT}/ui/logo.cpp PROPERTIES OBJECT_DEPENDS "${LOGO_FILES}" COMPILE_DEFINITIONS LOGO_DIR="${ROOT}/assets/logo")
+target_link_libraries(preview PRIVATE borealis zstd-decoder)
+file(COPY ${ROOT}/third_party/borealis/resources/img ${ROOT}/third_party/borealis/resources/material
+     ${ROOT}/third_party/borealis/resources/font DESTINATION ${CMAKE_BINARY_DIR}/resources)
+add_custom_target(app_resources ALL COMMAND ${CMAKE_COMMAND} -E copy_directory ${ROOT}/resources ${CMAKE_BINARY_DIR}/resources)
