@@ -57,7 +57,7 @@ QueueActivity::~QueueActivity() {
     if (m_control) {
         m_control->cancel();
     }
-    if (m_phase == Phase::Running) {
+    if (m_phase == Phase::Running || m_phase == Phase::Checking) {
         brls::Application::getPlatform()->disableScreenDimming(false);
     }
 }
@@ -78,6 +78,7 @@ void QueueActivity::willAppear(bool resetState) {
 void QueueActivity::onReady() {
     addAction(brls::BUTTON_X, tr("queue/discard"), [this] { onSecondary(); });
     addAction(brls::BUTTON_Y, tr("queue/start"), [this] { onPrimary(); });
+    enableSearch(m_state.services.askText, true); // alt çubukta yer yok, başlıkta yazar
     check();
 }
 
@@ -106,7 +107,9 @@ void QueueActivity::onDrivesChanged() {
 install::QueueHooks QueueActivity::makeHooks(const std::string& root) const {
     const auto& contents = m_state.services.contentsDir;
     return {.open =
-                [root](const install::Job& job) -> core::ReadAt {
+                [root, working = m_state.services.working](const install::Job& job) -> core::ReadAt {
+                    working(job.path);
+                    brls::Logger::info("paket açılıyor: {}", job.path); // uygulama kapanırsa son satır hangi pakette kaldığını gösterir
                     const auto file = std::make_shared<platform::PackageReader>(core::joinPath(root, job.path));
                     return [file](std::uint64_t offset, void* out, std::size_t size) { return file->read(offset, out, size); };
                 },
@@ -122,16 +125,19 @@ install::QueueHooks QueueActivity::makeHooks(const std::string& root) const {
                     }
                     return control->driveLost() || unreadable();
                 },
-            .measurePatch = [root, contents](const install::Job& job, const std::atomic<bool>& cancel) {
+            .measurePatch = [root, contents, working = m_state.services.working](const install::Job& job, const std::atomic<bool>& cancel) {
+                working(job.path);
                 return platform::measurePatchJob(job, root, contents, cancel);
             },
-            .copyPatch = [root, contents](const install::Job& job, const std::atomic<bool>& cancel,
+            .copyPatch = [root, contents, working = m_state.services.working](const install::Job& job, const std::atomic<bool>& cancel,
                                           const std::function<void(const install::Progress&)>& progress) {
+                working(job.path);
                 auto out = platform::runPatchJob(job, root, contents, cancel, progress);
                 brls::Logger::info("yama {} -> {}: {} bayt, neden {}, iptal {}", job.path, core::formatTitleId(job.titleId), out.bytes,
                                    static_cast<int>(out.failure.reason), out.cancelled);
                 return out;
-            }};
+            },
+            .blocked = [paths = m_state.blocked()](const install::Job& job) { return paths.contains(job.path); }};
 }
 
 void QueueActivity::setPhase(Phase phase) {
@@ -177,12 +183,13 @@ void QueueActivity::check() {
     const auto* drive = usableDrive();
     if (!drive) {
         setPhase(Phase::NoDrive);
-        setRows({Row{.icon = icon::kDisk, .title = tr("queue/drive_wait"), .subtitle = tr("app/drive_removed_detail")}});
+        setMessage({.icon = icon::kDisk, .title = tr("queue/drive_wait"), .subtitle = tr("app/drive_removed_detail")});
         return;
     }
     m_root = drive->root;
     m_control = std::make_shared<install::QueueControl>();
     setPhase(Phase::Checking);
+    brls::Application::getPlatform()->disableScreenDimming(true); // çok oyunda denetim uzun sürer
     showLoading(tr("queue/checking"));
 
     struct Result {
@@ -203,7 +210,7 @@ void QueueActivity::check() {
         });
     };
     brls::async([this, closed = closedFlag(), control = m_control, hooks, result, saved = m_saved,
-                 file = m_state.services.queueFile, open = m_state.services.openInstallTarget] {
+                 file = m_state.services.queueFile, open = m_state.services.openInstallTarget, working = m_state.services.working] {
         if (control->stop()) {
             result->stop = install::QueueStop::DriveLost; // ya da ekran kapandı, sonuca bakan yok
         } else if (const auto target = open(result->queue.internal, result->targetError)) {
@@ -212,11 +219,13 @@ void QueueActivity::check() {
                 result->targetError = target->freeSpace(result->free);
             }
         }
+        working({});
         result->other = !saved && platform::loadQueue(file).has_value();
         brls::sync([this, closed, result] {
             if (closed->load()) {
                 return;
             }
+            brls::Application::getPlatform()->disableScreenDimming(false);
             const bool lost = result->stop == install::QueueStop::DriveLost || m_control->driveLost();
             m_control.reset();
             if (lost) {
@@ -383,6 +392,9 @@ void QueueActivity::showRows(std::optional<std::size_t> focusGame) {
     if (patched) {
         rows.push_back({.icon = icon::kPatch, .title = tr("queue/patched"), .subtitle = tr("queue/patched_detail"), .tone = Tone::Accent});
     }
+    for (auto& row : rows) {
+        row.pinned = true;
+    }
     m_gameRows = rows.size();
     for (std::size_t i = 0; i < m_queue.games.size(); ++i) {
         rows.push_back(gameRow(i));
@@ -473,6 +485,7 @@ void QueueActivity::onSecondary() {
         });
     } else if (m_phase == Phase::Finished) {
         if (install::countJobs(m_queue).failed) {
+            m_state.unblock();
             install::retryFailed(m_queue);
             check();
         }
@@ -619,7 +632,7 @@ void QueueActivity::run() {
         });
     };
     brls::async([this, onScreen, meter, control = m_control, hooks, queue = m_queue, file = m_state.services.queueFile,
-                 reportFile = m_state.services.reportFile, open = m_state.services.openInstallTarget]() mutable {
+                 reportFile = m_state.services.reportFile, open = m_state.services.openInstallTarget, working = m_state.services.working]() mutable {
         // Kayıt işe başlamadan yazılır; uygulama ilk pakette kapanırsa da sürsün.
         if (!platform::saveQueue(file, queue)) {
             brls::Logger::warning("kuyruk yazılamadı: {}", file);
@@ -628,8 +641,13 @@ void QueueActivity::run() {
         install::Rc rc = 0;
         auto stop = install::QueueStop::Cancelled;
         if (const auto target = open(queue.internal, rc)) {
-            stop = install::runQueue(queue, *target, *control, hooks);
+            try {
+                stop = install::runQueue(queue, *target, *control, hooks);
+            } catch (const std::exception& error) { // paket hataları içeride yakalanır; kalanlar "Devam" ile sürer
+                brls::Logger::error("kuyruk beklenmedik biçimde durdu: {}", error.what());
+            }
         }
+        working({});
         if (install::countJobs(queue).waiting) {
             platform::saveQueue(file, queue);
         } else {

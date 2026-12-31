@@ -19,6 +19,8 @@ private:
     void onScanCleared() override;
     void onScanned() override;
     void showPatches();
+    void showMenu();
+    void toggleAll();
     void copySelected();
     void updateControls();
     Row patchRow(std::size_t index) const;

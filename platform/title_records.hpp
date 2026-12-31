@@ -1,4 +1,4 @@
-// libnx'in sarmalamadığı ns komutları ve NCA başlık anahtarı.
+// libnx'in sarmalamadığı ns komutları, NCA başlık anahtarı ve kurulu paketi silme.
 #pragma once
 
 #include <switch.h>
@@ -19,5 +19,14 @@ Result deriveHeaderKey(u8 (&key)[0x20]);
 Result pushApplicationRecord(Service* manager, u64 applicationId, const ContentRecord& record);
 // Komut 404: sistemin sakladığı eski ad ve simgeyi attırır.
 Result invalidateControlCache(Service* manager, u64 applicationId);
+
+// Oyunun açılması için gereken sürüm (avm, 6.0.0+).
+Result setLaunchVersion(u64 applicationId, u32 version);
+
+// Komut 27: ana ekran kaydını siler; içeriklere dokunmaz.
+Result deleteApplicationRecord(Service* manager, u64 applicationId);
+
+// Paketin kaydını ve başka bir kaydın kullanmadığı içeriklerini siler.
+Result removeInstalledMeta(NcmContentStorage& contents, NcmContentMetaDatabase& metas, const NcmContentMetaKey& key);
 
 } // namespace platform

@@ -340,7 +340,7 @@ void LibraryActivity::showUnrecognized() {
                         .tone = Tone::Warning});
     }
     brls::Application::pushActivity(
-        new InfoListActivity(tr("library/unrecognized"), tr("library/unrecognized_detail"), std::move(rows)));
+        new InfoListActivity(tr("library/unrecognized"), tr("library/unrecognized_detail"), std::move(rows), m_state.services.askText));
 }
 
 std::string LibraryActivity::rowAction(std::size_t row) const {

@@ -44,7 +44,7 @@ void ScanActivity::onDrivesChanged() {
     const bool present = m_state.drive(m_driveId) != nullptr;
     if (!present && (m_cancel || !m_scan)) {
         clear();
-        setRows({Row{.icon = icon::kDisk, .title = tr("app/drive_removed"), .subtitle = tr("app/drive_removed_detail")}});
+        setMessage({.icon = icon::kDisk, .title = tr("app/drive_removed"), .subtitle = tr("app/drive_removed_detail")});
     } else if (present && !m_cancel && !m_scan) {
         scan();
     }
@@ -142,10 +142,10 @@ void ScanActivity::show(std::shared_ptr<const Scan> scan) {
         brls::Logger::info("  tanınmayan ({}): {}", static_cast<int>(package.problem), package.path);
     }
     if (scan->rootError) {
-        setRows({Row{.icon = icon::kWarning,
-                     .title = tr("files/read_error", scan->rootError, std::strerror(scan->rootError)),
-                     .subtitle = tr("library/rescan_hint"),
-                     .tone = Tone::Warning}});
+        setMessage({.icon = icon::kWarning,
+                    .title = tr("files/read_error", scan->rootError, std::strerror(scan->rootError)),
+                    .subtitle = tr("library/rescan_hint"),
+                    .tone = Tone::Warning});
         return;
     }
     m_scan = std::move(scan);

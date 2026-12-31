@@ -26,6 +26,8 @@ constexpr std::size_t kHeaderSize = 12;
 constexpr std::size_t kMaxDataset = 64 * 1024; // PC'den gelen bilgi kümeleri birkaç yüz bayttır
 constexpr std::size_t kMaxRecent = 30;
 constexpr std::uint32_t kStorage = 0x00010001;
+constexpr std::uint32_t kPackageStorage = 0x00020001;
+constexpr std::uint32_t kPackageRoot = 0xFFFFFFFE; // iç tutamaç: kurulum deposunun kökü, PC görmez
 constexpr std::uint32_t kAll = 0xFFFFFFFF;
 constexpr const char* kPartial = ".yarim";
 
@@ -213,13 +215,15 @@ void Responder::resetSession() {
     m_pending.reset();
     m_nodes.clear();
     m_handles.clear();
+    m_packages.clear();
     const std::lock_guard lock(m_mutex);
     m_status.connected = false;
 }
 
-void Responder::begin(const std::string& file, std::uint64_t total, bool toConsole) {
+void Responder::begin(const std::string& file, std::uint64_t total, bool toConsole, bool package) {
     const std::lock_guard lock(m_mutex);
     m_status.file = file;
+    m_status.package = package;
     m_status.total = total;
     m_status.done = 0;
     m_status.toConsole = toConsole;
@@ -277,7 +281,7 @@ Link Responder::serve(const Request& request) {
     }
     case kGetStorageIds: {
         Writer out;
-        out.array32({kStorage});
+        out.array32(m_config.packages ? std::vector<std::uint32_t>{kStorage, kPackageStorage} : std::vector<std::uint32_t>{kStorage});
         return dataset(out);
     }
     case kGetStorageInfo: return getStorageInfo();
@@ -414,7 +418,8 @@ Link Responder::getDeviceInfo() {
 }
 
 Link Responder::getStorageInfo() {
-    if (m_request.params[0] != kStorage) {
+    const auto storage = m_request.params[0];
+    if (!isStorage(storage)) {
         return respond(kBadStorage);
     }
     const auto space = m_config.space();
@@ -425,7 +430,7 @@ Link Responder::getStorageInfo() {
     out.u64(space.total);
     out.u64(space.free);
     out.u32(kAll);
-    out.string(m_config.storageName);
+    out.string(storage == kStorage ? m_config.storageName : m_config.packagesName);
     out.string({});
     const auto link = sendData(out.data());
     return link == Link::Ok ? respond(kOk) : link;
@@ -437,6 +442,30 @@ std::uint32_t Responder::handleFor(std::uint32_t parent, const std::string& name
         m_nodes[m_next++] = {parent, name};
     }
     return it->second;
+}
+
+bool Responder::isStorage(std::uint32_t storage) const {
+    return storage == kStorage || (storage == kPackageStorage && m_config.packages);
+}
+
+bool Responder::isPackage(std::uint32_t handle) const {
+    return handle == kPackageRoot || m_packages.contains(handle);
+}
+
+std::uint32_t Responder::storageOf(std::uint32_t handle) const {
+    return isPackage(handle) ? kPackageStorage : kStorage;
+}
+
+std::uint32_t Responder::parentOf(std::uint32_t handle) const {
+    const auto parent = m_nodes.at(handle).parent;
+    return parent == kPackageRoot ? 0 : parent;
+}
+
+std::uint32_t Responder::resolveParent(std::uint32_t storage, std::uint32_t requested) const {
+    if (requested != 0 && requested != kAll) {
+        return requested;
+    }
+    return storage == kPackageStorage ? kPackageRoot : 0;
 }
 
 std::optional<std::string> Responder::pathOf(std::uint32_t handle) const {
@@ -457,6 +486,9 @@ std::optional<std::string> Responder::pathOf(std::uint32_t handle) const {
 }
 
 std::optional<Responder::Object> Responder::find(std::uint32_t handle) const {
+    if (const auto it = m_packages.find(handle); it != m_packages.end()) {
+        return it->second;
+    }
     const auto path = handle ? pathOf(handle) : std::nullopt;
     struct stat st {};
     if (!path || stat(path->c_str(), &st) != 0) {
@@ -471,6 +503,20 @@ bool Responder::list(std::uint32_t parent, bool recursive, std::vector<std::uint
     for (bool first = true; !folders.empty(); first = false) {
         const auto folder = folders.back();
         folders.pop_back();
+        if (isPackage(folder)) {
+            if (folder != kPackageRoot && !m_packages.at(folder).isDir) {
+                return false;
+            }
+            for (const auto& [handle, object] : m_packages) {
+                if (m_nodes.at(handle).parent == folder) {
+                    out.push_back(handle);
+                    if (recursive && object.isDir) {
+                        folders.push_back(handle);
+                    }
+                }
+            }
+            continue;
+        }
         const auto path = pathOf(folder);
         DIR* dir = path ? opendir(path->c_str()) : nullptr;
         if (!dir) {
@@ -497,7 +543,7 @@ bool Responder::list(std::uint32_t parent, bool recursive, std::vector<std::uint
 
 Link Responder::getHandles(bool countOnly) {
     const auto [storage, format, parent, unused1, unused2] = m_request.params;
-    if (storage != kStorage && storage != kAll) {
+    if (!isStorage(storage) && storage != kAll) {
         return respond(kBadStorage);
     }
     if (format != 0 && format != kAll) {
@@ -505,8 +551,11 @@ Link Responder::getHandles(bool countOnly) {
     }
     // 0: bütün nesneler; 0xFFFFFFFF: yalnız kökteki nesneler.
     std::vector<std::uint32_t> handles;
-    if (!list(parent == kAll ? 0 : parent, parent == 0, handles)) {
+    if (!list(resolveParent(storage, parent), parent == 0, handles)) {
         return respond(kBadParent);
+    }
+    if (storage == kAll && m_config.packages && (parent == 0 || parent == kAll)) {
+        list(kPackageRoot, parent == 0, handles);
     }
     if (countOnly) {
         return respond(kOk, {static_cast<std::uint32_t>(handles.size())});
@@ -524,7 +573,7 @@ Link Responder::getObjectInfo() {
         return respond(kBadHandle);
     }
     Writer out;
-    out.u32(kStorage);
+    out.u32(storageOf(handle));
     out.u16(object->isDir ? kFolder : kFile);
     out.u16(0);
     out.u32(static_cast<std::uint32_t>(std::min<std::uint64_t>(object->size, kAll)));
@@ -532,7 +581,7 @@ Link Responder::getObjectInfo() {
     for (int i = 0; i < 6; ++i) {
         out.u32(0);
     }
-    out.u32(m_nodes.at(handle).parent);
+    out.u32(parentOf(handle));
     out.u16(object->isDir ? 1 : 0);
     out.u32(0);
     out.u32(0);
@@ -548,6 +597,9 @@ Link Responder::getObject(std::uint64_t offset, std::optional<std::uint32_t> len
     const auto object = find(m_request.params[0]);
     if (!object || object->isDir) {
         return respond(kBadHandle);
+    }
+    if (isPackage(m_request.params[0])) {
+        return respond(kAccessDenied); // kurulan paket geri verilemez
     }
     const int fd = open(object->path.c_str(), O_RDONLY);
     if (fd < 0) {
@@ -597,11 +649,13 @@ Link Responder::sendObjectInfo() {
     if (const auto link = receiveDataset(data, complete); link != Link::Ok) {
         return link;
     }
-    const std::uint32_t parent = requestedParent == kAll ? 0 : requestedParent;
-    if (storage != kStorage && storage != 0) {
+    const std::uint32_t parent = resolveParent(storage, requestedParent);
+    if (!isStorage(storage) && storage != 0) {
         return respond(kBadStorage);
     }
-    const auto folder = parent ? find(parent) : std::optional(Object{m_config.root, true, 0, 0});
+    const auto folder = parent == kPackageRoot ? std::optional(Object{{}, true, 0, 0})
+                        : parent               ? find(parent)
+                                               : std::optional(Object{m_config.root, true, 0, 0});
     if (!folder || !folder->isDir) {
         return respond(kBadParent);
     }
@@ -614,6 +668,9 @@ Link Responder::sendObjectInfo() {
     const auto name = in.string();
     if (!complete || !in.ok() || !isPlainName(name)) {
         return respond(kBadParameter);
+    }
+    if (isPackage(parent)) {
+        return addPackageObject(requestedParent, parent, format, size, name);
     }
     const std::string path = core::joinPath(folder->path, name);
     struct stat st {};
@@ -635,8 +692,57 @@ Link Responder::sendObjectInfo() {
     return respond(kOk, {kStorage, requestedParent, m_pending->handle});
 }
 
+// Klasör de atılabilir; içindeki paketler tek tek kurulur, klasörün kendisi yalnız görünür.
+Link Responder::addPackageObject(std::uint32_t requestedParent, std::uint32_t parent, std::uint16_t format, std::uint32_t size,
+                                 const std::string& name) {
+    const bool isDir = format == kFolder;
+    if (!isDir && !m_config.packages->accepts(name)) {
+        return respond(kAccessDenied);
+    }
+    if (!isDir && size != kAll && size > m_config.space().free) {
+        return respond(kStoreFull);
+    }
+    const auto handle = handleFor(parent, name);
+    if (isDir) {
+        m_packages[handle] = {{}, true, 0, static_cast<std::int64_t>(std::time(nullptr))};
+    } else {
+        m_pending = Pending{handle, {}, name, size == kAll ? std::nullopt : std::optional<std::uint64_t>(size), true};
+    }
+    return respond(kOk, {kPackageStorage, requestedParent, handle});
+}
+
+Link Responder::sendPackage(const Pending& pending) {
+    auto& packages = *m_config.packages;
+    begin(pending.name, pending.size.value_or(0), true, true);
+    packages.begin(pending.name, pending.size);
+    std::uint64_t received = 0;
+    bool complete = false;
+    const auto link = receiveData(
+        pending.size,
+        [&](const std::uint8_t* data, std::size_t size) {
+            packages.write(data, size);
+            received += size;
+            advance(size);
+            return true;
+        },
+        complete);
+    const bool ok = packages.end(link == Link::Ok && complete);
+    if (ok) {
+        m_packages[pending.handle] = {{}, false, received, static_cast<std::int64_t>(std::time(nullptr))};
+    }
+    {
+        const std::lock_guard lock(m_mutex);
+        m_status.file.clear(); // sonucu kuran taraf gösterir
+        m_status.finished += ok;
+    }
+    return link == Link::Ok ? respond(ok ? kOk : kGeneralError) : link;
+}
+
 Link Responder::sendObject() {
     const auto pending = std::exchange(m_pending, std::nullopt);
+    if (pending && pending->package) {
+        return sendPackage(*pending);
+    }
     // Eskisinin yerine ancak yenisi tam gelince geçer.
     const std::string partial = pending ? pending->path + kPartial : std::string{};
     const int fd = pending ? open(partial.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666) : -1;
@@ -693,6 +799,19 @@ Link Responder::deleteObject() {
     if (!object) {
         return respond(kBadHandle);
     }
+    if (isPackage(handle)) { // yalnız listeden düşer; kurulan oyuna dokunulmaz
+        std::vector<std::uint32_t> handles{handle};
+        if (object->isDir) {
+            list(handle, true, handles);
+        }
+        for (const auto item : handles) {
+            const auto node = m_nodes.at(item);
+            m_handles.erase({node.parent, node.name});
+            m_nodes.erase(item);
+            m_packages.erase(item);
+        }
+        return respond(kOk);
+    }
     const auto result = platform::removeTree(object->path, object->isDir, std::atomic<bool>{false});
     if (result.error) {
         return respond(result.removed ? kPartialDeletion : kAccessDenied);
@@ -725,12 +844,15 @@ std::uint16_t Responder::relocate(std::uint32_t handle, std::uint32_t parent, co
 
 Link Responder::moveObject() {
     const auto [handle, storage, requestedParent, unused1, unused2] = m_request.params;
-    const std::uint32_t parent = requestedParent == kAll ? 0 : requestedParent;
-    if (storage != kStorage && storage != 0) {
+    const std::uint32_t parent = resolveParent(storage, requestedParent);
+    if (!isStorage(storage) && storage != 0) {
         return respond(kBadStorage);
     }
     if (!find(handle)) {
         return respond(kBadHandle);
+    }
+    if (isPackage(handle) || isPackage(parent)) {
+        return respond(kAccessDenied); // iki depo arasında taşıma yok
     }
     if (const auto folder = parent ? find(parent) : std::nullopt; parent && (!folder || !folder->isDir)) {
         return respond(kBadParent);
@@ -785,6 +907,7 @@ namespace {
 
 struct PropSource {
     std::uint32_t handle;
+    std::uint32_t storage;
     std::uint32_t parent;
     const std::string& name;
     bool isDir;
@@ -794,7 +917,7 @@ struct PropSource {
 
 void writeProp(Writer& out, std::uint16_t prop, const PropSource& object) {
     switch (prop) {
-    case kPropStorage: return out.u32(kStorage);
+    case kPropStorage: return out.u32(object.storage);
     case kPropFormat: return out.u16(object.isDir ? kFolder : kFile);
     case kPropProtection: return out.u16(0);
     case kPropSize: return out.u64(object.size);
@@ -819,7 +942,7 @@ Link Responder::getPropValue() {
     }
     const auto& node = m_nodes.at(handle);
     Writer out;
-    writeProp(out, static_cast<std::uint16_t>(prop), {handle, node.parent, node.name, object->isDir, object->size, object->modified});
+    writeProp(out, static_cast<std::uint16_t>(prop), {handle, storageOf(handle), parentOf(handle), node.name, object->isDir, object->size, object->modified});
     const auto link = sendData(out.data());
     return link == Link::Ok ? respond(kOk) : link;
 }
@@ -837,6 +960,9 @@ Link Responder::setPropValue() {
     }
     if (!find(handle)) {
         return respond(kBadHandle);
+    }
+    if (isPackage(handle)) {
+        return respond(kAccessDenied);
     }
     Reader in(data);
     const auto name = in.string();
@@ -874,6 +1000,9 @@ Link Responder::getPropList() {
             return respond(kBadHandle);
         }
     }
+    if (root && m_config.packages) {
+        list(kPackageRoot, depth == kAll, handles);
+    }
     Writer items;
     std::uint32_t count = 0;
     for (const auto item : handles) {
@@ -889,7 +1018,7 @@ Link Responder::getPropList() {
             items.u32(item);
             items.u16(code);
             items.u16(typeOf(code));
-            writeProp(items, code, {item, node.parent, node.name, object->isDir, object->size, object->modified});
+            writeProp(items, code, {item, storageOf(item), parentOf(item), node.name, object->isDir, object->size, object->modified});
             ++count;
         }
     }

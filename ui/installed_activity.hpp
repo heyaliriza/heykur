@@ -1,4 +1,4 @@
-// Konsolda yüklü oyunlar: ne kadar yer kapladıkları ve kaldırma.
+// Konsolda yüklü oyunlar: ne kadar yer kapladıkları, arama ve toplu kaldırma.
 #pragma once
 
 #include "ui/app_state.hpp"
@@ -20,6 +20,9 @@ private:
     void load();
     void show();
     void updateControls();
+    void showMenu();
+    void toggleAll();
+    void repairVersions(); // seçili oyunlar, seçim yoksa hepsi
     void askRemove();
     void remove(std::vector<platform::InstalledGame> games);
     Row gameRow(const platform::InstalledGame& game) const;

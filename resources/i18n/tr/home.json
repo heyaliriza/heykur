@@ -20,7 +20,7 @@
   "patches": "Türkçe yamalar",
   "patches_detail": "SD karta otomatik ekle",
   "pc": "PC bağlantısı",
-  "pc_detail": "SD karta dosya, liste at",
+  "pc_detail": "Kabloyla oyun yükle",
   "plug_first": "Önce USB diski tak",
   "usb_error": "USB başlatılamadı (0x{:X})",
   "usb_error_detail": "Uygulamayı kapatıp yeniden aç",

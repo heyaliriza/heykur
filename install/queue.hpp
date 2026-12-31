@@ -118,6 +118,7 @@ struct QueueHooks {
     std::function<PatchResult(const Job&, const std::atomic<bool>& cancel)> measurePatch = {};
     // Hatada ve iptalde yarım yama bırakmaz.
     std::function<PatchResult(const Job&, const std::atomic<bool>& cancel, const std::function<void(const Progress&)>&)> copyPatch = {};
+    std::function<bool(const Job&)> blocked = {}; // hiç açılmadan hatalı sayılacaklar
 };
 
 enum class QueueStop { Finished, Cancelled, DriveLost };

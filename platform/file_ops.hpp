@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace platform {
 
@@ -27,6 +29,23 @@ struct RemoveResult {
 // core::isModifiablePath'in reddettiği yola dokunmaz. İlk hatada durur.
 RemoveResult removeTree(const std::string& path, bool isDir, const std::atomic<bool>& cancel,
                         const std::function<void(std::uint64_t removed)>& progress = {});
+
+struct Target {
+    std::string path;
+    bool isDir = false;
+};
+// Toplu seçimin toplamı. İlk hatada durur.
+TreeSize measureAll(const std::vector<Target>& targets, const std::atomic<bool>& cancel);
+
+struct RemoveAllResult {
+    std::size_t done = 0;      // bütünüyle silinen seçim
+    std::uint64_t removed = 0; // içindekilerle birlikte
+    std::vector<std::pair<std::string, int>> failed; // yol, errno
+    bool cancelled = false;
+};
+// Yalnız verilenleri siler. Silinemeyeni atlar; disk koptuysa durur.
+RemoveAllResult removeAll(const std::vector<Target>& targets, const std::atomic<bool>& cancel,
+                          const std::function<void(std::size_t target, std::uint64_t removed)>& progress = {});
 
 // Aynı diskte ad değiştirir ya da taşır. Hedef varsa üzerine YAZMAZ, EEXIST
 // döner. Klasör kendi içine taşınamaz (EINVAL). Başarıda 0.

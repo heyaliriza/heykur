@@ -40,6 +40,9 @@ void sortEntries(std::vector<Entry>& entries);
 
 Summary summarize(const std::vector<Entry>& entries);
 
+// Uzun adın ortasını "…" yapar: başı ve sonundaki sürüm, uzantı görünür kalır.
+std::string shortName(std::string_view name, std::size_t maxCharacters);
+
 // 1024 tabanlı, virgüllü: "12,3 GB".
 std::string formatBytes(std::uint64_t bytes);
 

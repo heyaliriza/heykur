@@ -19,6 +19,10 @@ bool isGamePart(u8 type) {
     return type == NcmContentMetaType_Application || type == NcmContentMetaType_Patch || type == NcmContentMetaType_AddOnContent;
 }
 
+std::uint64_t gameOf(const NcmContentMetaKey& key) {
+    return key.type == NcmContentMetaType_Application ? key.id : core::baseTitleId(key.id);
+}
+
 Result listKeys(NcmContentMetaDatabase& db, std::vector<NcmContentMetaKey>& keys) {
     keys.resize(512);
     for (;;) {
@@ -57,6 +61,24 @@ Result forEachStorage(Action action) {
     }
     ncmExit();
     return any ? 0 : rc;
+}
+
+// İki depolamada da varsa ikisinden de siler.
+Result removePart(const install::MetaKey& part) {
+    Result failure = 0;
+    const Result rc = forEachStorage([&](NcmStorageId storage, NcmContentMetaDatabase& db, const std::vector<NcmContentMetaKey>& keys) {
+        for (const auto& key : keys) {
+            if (key.id != part.id || key.version != part.version || key.type != part.type) continue;
+            NcmContentStorage contents;
+            Result now = ncmOpenContentStorage(&contents, storage);
+            if (R_SUCCEEDED(now)) {
+                now = removeInstalledMeta(contents, db, key);
+                ncmContentStorageClose(&contents);
+            }
+            if (R_FAILED(now)) failure = now;
+        }
+    });
+    return R_FAILED(rc) ? rc : failure;
 }
 
 std::uint64_t contentBytes(NcmContentMetaDatabase& db, const NcmContentMetaKey& key) {
@@ -120,7 +142,7 @@ std::uint32_t listInstalledGames(std::vector<InstalledGame>& out, const std::ato
     Result rc = forEachStorage([&](NcmStorageId storage, NcmContentMetaDatabase& db, const std::vector<NcmContentMetaKey>& keys) {
         for (const auto& key : keys) {
             if (cancel.load()) return;
-            const std::uint64_t id = key.type == NcmContentMetaType_Application ? key.id : core::baseTitleId(key.id);
+            const std::uint64_t id = gameOf(key);
             auto& game = games[id];
             game.id = id;
             game.bytes += contentBytes(db, key);
@@ -143,17 +165,71 @@ std::uint32_t listInstalledGames(std::vector<InstalledGame>& out, const std::ato
     return 0;
 }
 
-std::uint32_t removeInstalledGame(std::uint64_t id) {
-    Result rc = nsInitialize();
-    if (R_FAILED(rc)) return rc;
-    rc = nsDeleteApplicationCompletely(id);
+install::RemovalResult removeInstalledGame(std::uint64_t id) {
+    install::RemovalResult out;
+    out.error = nsInitialize();
+    if (R_FAILED(out.error)) return out;
     Service manager;
-    if (R_SUCCEEDED(rc) && R_SUCCEEDED(nsGetApplicationManagerInterface(&manager))) {
-        invalidateControlCache(&manager, id); // sonra yeniden yüklenirse eski simge görünmesin
-        serviceClose(&manager);
+    out.error = nsGetApplicationManagerInterface(&manager);
+    if (R_FAILED(out.error)) {
+        nsExit();
+        return out;
     }
+
+    // Listedeki gruplamanın aynısı: ekranda görünen oyun neyse o silinir.
+    std::size_t readable = 0; // silmeden önce okunabilen depolama; sonra azalırsa sonuç bilinemez
+    const auto remaining = [id](std::vector<install::MetaKey>& parts, std::size_t& storages) {
+        storages = 0;
+        return forEachStorage([&](NcmStorageId, NcmContentMetaDatabase&, const std::vector<NcmContentMetaKey>& keys) {
+            ++storages;
+            for (const auto& key : keys) {
+                if (gameOf(key) == id) parts.push_back({key.id, key.version, key.type});
+            }
+        });
+    };
+    std::vector<install::MetaKey> before;
+    out.error = remaining(before, readable);
+    if (R_SUCCEEDED(out.error)) {
+        out = install::removeGame({
+            .askSystem = [id] { return nsDeleteApplicationCompletely(id); },
+            .remaining = [&](std::vector<install::MetaKey>& parts) -> install::Rc {
+                std::size_t now = 0;
+                const Result rc = remaining(parts, now);
+                return R_FAILED(rc) ? rc : now < readable ? MAKERESULT(Module_Libnx, LibnxError_IoError) : 0;
+            },
+            .removePart = removePart,
+            .dropRecord = [&manager, id] { return deleteApplicationRecord(&manager, id); },
+            .wait = [] { svcSleepThread(300'000'000); },
+        });
+    }
+    invalidateControlCache(&manager, id); // sonra yeniden yüklenirse eski simge görünmesin
+    serviceClose(&manager);
     nsExit();
-    return rc;
+    return out;
+}
+
+std::uint32_t repairLaunchVersion(std::uint64_t id, core::LaunchVersion& out) {
+    Result rc = forEachStorage([&](NcmStorageId, NcmContentMetaDatabase& db, const std::vector<NcmContentMetaKey>& keys) {
+        for (const auto& key : keys) {
+            if (gameOf(key) != id) continue;
+            u32 required = 0;
+            if (key.type != NcmContentMetaType_AddOnContent) {
+                out.installed = std::max(out.installed, key.version);
+            } else if (R_SUCCEEDED(ncmContentMetaDatabaseGetRequiredApplicationVersion(&db, &required, &key))) {
+                out.dlc = std::max(out.dlc, required);
+            }
+        }
+    });
+    if (R_SUCCEEDED(rc)) rc = setLaunchVersion(id, out.installed);
+    if (R_FAILED(rc) || !hosversionAtLeast(6, 0, 0)) return rc;
+    rc = avmInitialize();
+    if (R_FAILED(rc)) return rc;
+    u32 required = 0;
+    if (R_SUCCEEDED(avmGetLaunchRequiredVersion(id, &required))) out.required = required;
+    AvmVersionListEntry entry{};
+    if (R_SUCCEEDED(avmGetVersionListEntry(id, &entry)) && entry.application_id == id) out.known = entry.version; // kaydı yoksa hata döner
+    avmExit();
+    return 0;
 }
 
 } // namespace platform

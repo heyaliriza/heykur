@@ -23,6 +23,8 @@ private:
     void onResume() override;
     void measure();
     void show(std::size_t focus);
+    void showMenu();
+    void setAllRemoved(bool removed); // aramada yalnız görünenler
     bool canContinue() const;
     std::uint64_t missingSpace() const;
     // Çıkarılmamış oyunların yamaları; kendiliğinden seçilemeyenler sessizce atlanmaz, sayılır.

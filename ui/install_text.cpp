@@ -41,6 +41,8 @@ std::string reasonText(const install::Failure& failure) {
     case install::Reason::NoSpace: return tr("install/reason_space");
     case install::Reason::WrongGame: return tr("install/reason_wrong_game");
     case install::Reason::WriteFailed: return tr("install/reason_write", static_cast<int>(failure.rc));
+    case install::Reason::Unexpected: return tr("install/reason_unexpected", failure.content);
+    case install::Reason::Crashed: return tr("install/reason_crashed");
     case install::Reason::None: break;
     }
     return {};

@@ -35,7 +35,8 @@
 | 🇹🇷 **Türkçe yamalar** | Diskteki yama klasörünü oyuna göre bulur, SD karta kopyalar. |
 | 🛡️ **SHA-256 denetimi** | Her içerik doğrulanır; bozuk paket kaydedilmez. |
 | 🧹 **Yüklü oyunlar** | Konsoldaki oyunları boyutuna göre sıralar, istediklerini kaldırır. |
-| 🔌 **PC bağlantısı** | USB-C ile SD kartı bilgisayarda açar; liste ve dosya atarsın. |
+| 🔌 **Bilgisayardan kabloyla yükleme** | Konsol USB-C ile bilgisayara takılınca **SD karta yükle** sürücüsü çıkar. Oyun, güncelleme ve DLC'yi içine at; HeyKur doğru sırayla kurar. |
+| 🔎 **Arama ve toplu seçim** | Oyunlarda, listelerde, yamalarda ve diskteki dosyalarda ad arar, bulunanları birlikte seçersin. |
 
 ## 📸 Ekranlar
 
@@ -46,13 +47,15 @@
 | ![Listedeki adların eşleşmesi](docs/gorseller/eslesme.png) | ![Son liste ve boyut özeti](docs/gorseller/ozet.png) |
 | **Yükleme kuyruğu** | **Sonuç** |
 | ![Süren yükleme kuyruğu](docs/gorseller/kuyruk.png) | ![Yükleme sonucu](docs/gorseller/sonuc.png) |
+| **PC bağlantısı** | **Kabloyla oyun yükleme** |
+| ![PC bağlantısı ekranı](docs/gorseller/pc-baglantisi.png) | ![Bilgisayardan atılan oyun yüklenirken](docs/gorseller/pc-yukleme.png) |
 
 <details>
 <summary><b>Diğer ekranlar</b></summary>
 
-| Türkçe yamalar | Yüklü oyunlar | PC bağlantısı |
-|:---:|:---:|:---:|
-| ![Türkçe yamalar](docs/gorseller/yamalar.png) | ![Yüklü oyunlar](docs/gorseller/yuklu-oyunlar.png) | ![PC bağlantısı](docs/gorseller/pc-baglantisi.png) |
+| Türkçe yamalar | Yüklü oyunlar |
+|:---:|:---:|
+| ![Türkçe yamalar](docs/gorseller/yamalar.png) | ![Yüklü oyunlar](docs/gorseller/yuklu-oyunlar.png) |
 
 </details>
 
@@ -60,12 +63,12 @@
 
 ## 🚀 Kurulum
 
-**Gerekenler:** Atmosphère yüklü bir Switch, USB disk ve dock ya da OTG adaptörü.
+**Gerekenler:** Atmosphère yüklü bir Switch. Oyunların USB diskteyse dock ya da OTG adaptörü, bilgisayardaysa veri taşıyan bir USB-C kablo.
 
 1. [Son sürümden](https://github.com/heyaliriza/heykur/releases/latest) `toplu-yukleyici.nro` dosyasını indir.
 2. SD kartta `/switch/toplu-yukleyici/` klasörüne koy.
 3. Ana ekranda yüklü bir oyunu **R'yi basılı tutarak** başlat; homebrew menüsü tam modda açılır.
-4. HeyKur'u aç, USB diski tak.
+4. HeyKur'u aç. Sonra USB diski tak ya da [bilgisayara bağlan](#-bilgisayardan-kabloyla-yükleme).
 
 > [!TIP]
 > Albümden açılırsa uygulama kısıtlı (applet) modda çalışır ve yükleme kapalıdır. Uygulamadaki **Ana ekrana ekle** ile doğrudan tam modda açılan bir simge kurabilirsin; bu, konsolda imza yamaları zaten varsa çalışır.
@@ -95,6 +98,14 @@ Liste hazırlamak istemezsen **Oyunlar** ekranında <kbd>A</kbd> ile seçip <kbd
 | <kbd>R</kbd> | Yalnızca eksikleri seç |
 | <kbd>−</kbd> | Oyun ara |
 
+## 🔌 Bilgisayardan kabloyla yükleme
+
+1. HeyKur'da **PC bağlantısı**'na gir ve konsolu USB-C kabloyla bilgisayara tak.
+2. Bilgisayarda **Nintendo Switch** aygıtını, içinde de **SD karta yükle** sürücüsünü aç.
+3. NSP, NSZ, XCI ya da XCZ dosyalarını içine sürükle.
+
+Dosyaları hangi sırayla atarsan at, konsola oyun → güncelleme → DLC sırasıyla kaydedilir. Karta ayrıca kopyalanmaz, doğrudan kurulur. Windows ek program istemez; macOS'ta [OpenMTP](https://github.com/ganeshrvel/openmtp) gibi bir uygulama gerekir.
+
 📖 Bütün ekranlar, liste biçimleri ve kurallar: **[Kullanım kılavuzu](docs/KULLANIM.md)**
 
 ## 🧭 Nasıl çalışır?
@@ -121,7 +132,7 @@ flowchart TB
 
 ## 🧪 Durum
 
-**0.9.4 gerçek konsolda denendi ve çalışıyor.** Her sürüm ayrıca birim testlerinden geçiyor. Geliştirme sürüyor.
+0.9.4 gerçek konsolda denendi ve çalışıyor. **0.10.0 birim testlerinden ve ekran denemelerinden geçti, gerçek konsolda henüz denenmedi**; bilgisayardan kabloyla yükleme de bu sürümle geldi. Geliştirme sürüyor.
 
 > [!WARNING]
 > Önemli kayıtlarını yedeklemeden kullanma. Sorun olursa `sdmc:/switch/toplu-yukleyici/log.txt` dosyasıyla birlikte [bildir](https://github.com/heyaliriza/heykur/issues).
@@ -156,7 +167,7 @@ Her değişiklik GitHub Actions'ta test edilip derlenir; sürümlerdeki `.nro` d
 
 ## 🌍 English
 
-**HeyKur** is a Turkish-language homebrew app for Nintendo Switch consoles running Atmosphère. It batch-installs **your own game backups** (NSP, NSZ, XCI, XCZ) from a USB drive using a simple list, shows the required space first, verifies every file with SHA-256, and resumes the queue if the drive is unplugged. It contains no games, keys or signature patches and never goes online. Copy `toplu-yukleyici.nro` to `/switch/toplu-yukleyici/` on your SD card to install it.
+**HeyKur** is a Turkish-language homebrew app for Nintendo Switch consoles running Atmosphère. It batch-installs **your own game backups** (NSP, NSZ, XCI, XCZ) from a USB drive using a simple list, or directly from a computer over a USB-C cable (MTP), shows the required space first, verifies every file with SHA-256, and resumes the queue if the drive is unplugged. It contains no games, keys or signature patches and never goes online. Copy `toplu-yukleyici.nro` to `/switch/toplu-yukleyici/` on your SD card to install it.
 
 ## Lisans
 

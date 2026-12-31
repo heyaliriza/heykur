@@ -6,6 +6,7 @@
 
 #include <compare>
 #include <memory>
+#include <optional>
 
 namespace install {
 
@@ -67,8 +68,10 @@ public:
     // Yeni sürüm kaydedildikten sonra: eski kaydı ve artık hiçbir oyunun
     // kullanmadığı içeriklerini siler.
     virtual Rc removeOld(std::uint64_t applicationId, const MetaKey& old) = 0;
-    // Simge önbelleğini yeniler; launchVersion 0 ise sürüm bildirilmez.
-    virtual void finish(std::uint64_t applicationId, std::uint32_t launchVersion) = 0;
+    // Simge önbelleğini yeniler ve oyunun açılması için gereken sürümü launchVersion yapar.
+    // 0 da bildirilir: yoksa önceden kurulmuş yeni bir update'in kaydı kalır, oyun açılırken
+    // "yeni sürümü var" derdi. Boşsa (DLC) sürüme dokunulmaz.
+    virtual void finish(std::uint64_t applicationId, std::optional<std::uint32_t> launchVersion) = 0;
 };
 
 } // namespace install

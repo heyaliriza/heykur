@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <condition_variable>
 #include <deque>
+#include <exception>
 #include <mutex>
 #include <thread>
 
@@ -74,6 +75,34 @@ private:
 CopyResult copyContent(const core::ReadAt& read, const core::ContainerFile& file, const core::NczInfo* ncz,
                        std::uint64_t size, Target& target, const Placeholder& placeholder,
                        const std::atomic<bool>& cancel, const std::function<void(std::uint64_t)>& written) {
+    // Küçük dosyada (CNMT) thread açmaya değmez; denetimde paket başına en az biri açılıyordu.
+    if (!ncz && size <= kCopyBufferSize) {
+        CopyResult out;
+        if (cancel.load()) {
+            out.status = CopyResult::Status::Cancelled;
+            return out;
+        }
+        Bytes data(static_cast<std::size_t>(size));
+        if (file.size != size || !read(file.offset, data.data(), data.size())) {
+            out.status = CopyResult::Status::ReadFailed;
+            return out;
+        }
+        const auto hasher = target.hasher();
+        hasher->update(data.data(), data.size());
+        if (size > 0) {
+            out.rc = target.write(placeholder, 0, data.data(), data.size());
+        }
+        if (out.rc) {
+            out.status = CopyResult::Status::WriteFailed;
+            return out;
+        }
+        if (written) {
+            written(size);
+        }
+        out.hash = hasher->finish();
+        return out;
+    }
+
     Channel raw;     // okunan
     Channel decoded; // açılan; NCZ değilse kullanılmaz
     Channel& ready = ncz ? decoded : raw;
@@ -81,7 +110,37 @@ CopyResult copyContent(const core::ReadAt& read, const core::ContainerFile& file
     // NCZ'de bölüm ve blok tabloları atlanır.
     const std::uint64_t skipped = ncz ? ncz->dataOffset - core::kNczPlainSize : 0;
     const std::uint64_t readSize = file.size - skipped;
-    std::thread reader([&] {
+    // Thread'den kaçan ya da thread'ler sürerken atılan istisna uygulamayı kapatırdı:
+    // thread'dekiler saklanıp burada yeniden atılır, çıkarken hepsi durdurulup beklenir.
+    std::exception_ptr readError;
+    std::exception_ptr decodeError;
+    std::thread reader;
+    std::thread decoder;
+    const auto finish = [&] {
+        raw.stop();
+        decoded.stop();
+        for (auto* thread : {&decoder, &reader}) {
+            if (thread->joinable()) {
+                thread->join();
+            }
+        }
+    };
+    struct Guard {
+        const decltype(finish)& run;
+        ~Guard() { run(); }
+    } const guard{finish};
+
+    const auto guarded = [](std::exception_ptr& error, Channel& output, auto work) {
+        return std::thread([&error, &output, work] {
+            try {
+                work();
+            } catch (...) {
+                error = std::current_exception();
+                output.finishReading(true);
+            }
+        });
+    };
+    reader = guarded(readError, raw, [&] {
         target.onWorkerThread(0);
         bool ok = true;
         std::uint64_t offset = 0;
@@ -99,9 +158,8 @@ CopyResult copyContent(const core::ReadAt& read, const core::ContainerFile& file
         }
         raw.finishReading(!ok);
     });
-    std::thread decoder;
     if (ncz) {
-        decoder = std::thread([&] {
+        decoder = guarded(decodeError, decoded, [&] {
             target.onWorkerThread(1);
             const NczStreams streams{.pull =
                                          [&raw](Bytes& buffer) {
@@ -142,12 +200,12 @@ CopyResult copyContent(const core::ReadAt& read, const core::ContainerFile& file
         }
         ready.giveFree(std::move(buffer));
     }
-    raw.stop();
-    decoded.stop();
-    if (decoder.joinable()) {
-        decoder.join();
+    finish();
+    for (const auto& error : {readError, decodeError}) {
+        if (error) {
+            std::rethrow_exception(error);
+        }
     }
-    reader.join();
     if (out.status == CopyResult::Status::Ok) {
         if (raw.failed()) {
             out.status = CopyResult::Status::ReadFailed;

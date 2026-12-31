@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <sstream>
 
 namespace ui {
 namespace {
@@ -22,6 +23,32 @@ AppState::AppState(Services services) : services(std::move(services)) {
         m_rates[1] = nand;
     }
     m_alerts = core::parseAlerts(platform::readTextFile(this->services.settingsFile, 256).text);
+
+    std::istringstream blocked(platform::readTextFile(this->services.blockedFile, 256 * 1024).text);
+    for (std::string line; std::getline(blocked, line);) {
+        m_blocked.insert(line);
+    }
+    m_crash = platform::parseCrash(platform::readTextFile(this->services.crashFile, 4096).text);
+    if (m_crash) {
+        brls::Logger::error("geçen sefer çöktü: {} / {}", m_crash->package, m_crash->code);
+        const std::string old = this->services.crashFile + ".onceki"; // tanı için bir tanesi saklanır
+        std::remove(old.c_str());
+        std::rename(this->services.crashFile.c_str(), old.c_str());
+        if (!m_crash->package.empty() && m_blocked.insert(m_crash->package).second) {
+            std::string text;
+            for (const auto& path : m_blocked) {
+                text += path + "\n";
+            }
+            if (!platform::writeTextFile(this->services.blockedFile, text)) {
+                brls::Logger::warning("sorunlu paket listesi yazılamadı");
+            }
+        }
+    }
+}
+
+void AppState::unblock() {
+    m_blocked.clear();
+    std::remove(services.blockedFile.c_str());
 }
 
 AppState::~AppState() {

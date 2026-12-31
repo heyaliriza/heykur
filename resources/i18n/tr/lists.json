@@ -3,6 +3,8 @@
   "title": "Liste seç",
   "pick": "Hangi listedeki oyunlar aransın?",
   "refresh": "Yenile",
+  "open_selected": "Birlikte aç",
+  "together": "{} liste birlikte",
   "on_sd": "SD kart",
   "on_usb": "USB disk",
   "lines": "{} satır",

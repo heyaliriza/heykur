@@ -27,6 +27,8 @@
   "off": "kapalı",
   "no_base": "Base diskte yok",
   "version_unsure": "sürümü doğrulanacak",
+  "remove_all": "Hepsini listeden çıkar",
+  "restore_all": "Çıkarılanları geri al",
   "removed": "Çıkarıldı, geri almak için A",
   "estimate": "tahmini süre {}",
   "patches_left": "{} yama bu yüklemede kurulmayacak",

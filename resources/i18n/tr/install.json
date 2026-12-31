@@ -55,5 +55,7 @@
   "warn_card": "Oyun kartı dökümü: yüklenir ama sistem açmayabilir.",
   "estimate": "{} dk",
   "estimate_long": "{} dk ({} sa {} dk)",
+  "reason_unexpected": "Beklenmeyen hata: {}",
+  "reason_crashed": "Geçen sefer uygulama bu pakette kapandı, atlandı",
   "reason_write": "SD karta yazılamadı (hata {})"
 }

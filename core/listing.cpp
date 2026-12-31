@@ -114,6 +114,21 @@ Summary summarize(const std::vector<Entry>& entries) {
     return out;
 }
 
+std::string shortName(std::string_view name, std::size_t maxCharacters) {
+    std::vector<std::size_t> starts; // UTF-8 karakterlerin yeri
+    for (std::size_t i = 0; i < name.size(); ++i) {
+        if ((static_cast<unsigned char>(name[i]) & 0xC0) != 0x80) {
+            starts.push_back(i);
+        }
+    }
+    if (starts.size() <= maxCharacters || maxCharacters < 3) {
+        return std::string(name);
+    }
+    const std::size_t tail = maxCharacters / 2 - 1;
+    const std::size_t head = maxCharacters - tail - 1;
+    return std::string(name.substr(0, starts[head])) + "…" + std::string(name.substr(starts[starts.size() - tail]));
+}
+
 std::string formatBytes(std::uint64_t bytes) {
     static constexpr std::array units{"B", "KB", "MB", "GB", "TB"};
     if (bytes < 1024) {

@@ -109,6 +109,54 @@ RemoveResult removeTree(const std::string& path, bool isDir, const std::atomic<b
     return out;
 }
 
+TreeSize measureAll(const std::vector<Target>& targets, const std::atomic<bool>& cancel) {
+    TreeSize total;
+    for (const auto& target : targets) {
+        const auto size = measureTree(target.path, target.isDir, cancel);
+        total.files += size.files;
+        total.dirs += size.dirs;
+        total.bytes += size.bytes;
+        total.error = cancel.load() ? ECANCELED : size.error;
+        if (total.error) {
+            break;
+        }
+    }
+    return total;
+}
+
+RemoveAllResult removeAll(const std::vector<Target>& targets, const std::atomic<bool>& cancel,
+                          const std::function<void(std::size_t, std::uint64_t)>& progress) {
+    RemoveAllResult out;
+    for (std::size_t i = 0; i < targets.size(); ++i) {
+        if (cancel.load()) {
+            out.cancelled = true;
+            break;
+        }
+        const std::uint64_t before = out.removed;
+        const auto result = removeTree(targets[i].path, targets[i].isDir, cancel, [&](std::uint64_t removed) {
+            if (progress && removed % 10 == 0) {
+                progress(i, before + removed);
+            }
+        });
+        out.removed += result.removed;
+        if (result.error) {
+            out.failed.emplace_back(result.failedPath, result.error);
+            if (result.error == EIO || result.error == ENODEV || result.error == ENXIO) {
+                break;
+            }
+        } else if (result.cancelled) {
+            out.cancelled = true;
+            break;
+        } else {
+            ++out.done;
+        }
+        if (progress) {
+            progress(i + 1, out.removed);
+        }
+    }
+    return out;
+}
+
 int renamePath(const std::string& from, const std::string& to) {
     if (from == to) {
         return 0;

@@ -328,15 +328,14 @@ public:
         for (auto& store : m_stores) {
             bool has = false;
             if (!store.open || R_FAILED(ncmContentMetaDatabaseHas(&store.metas, &has, &key)) || !has) continue;
-            if (const Result rc = removeFrom(store, key); R_FAILED(rc)) return rc;
+            if (const Result rc = removeInstalledMeta(store.contents, store.metas, key); R_FAILED(rc)) return rc;
         }
         return 0;
     }
-    void finish(std::uint64_t applicationId, std::uint32_t launchVersion) override {
+    void finish(std::uint64_t applicationId, std::optional<std::uint32_t> launchVersion) override {
         invalidateControlCache(&m_manager, applicationId);
-        if (launchVersion && hosversionAtLeast(6, 0, 0) && R_SUCCEEDED(avmInitialize())) {
-            avmPushLaunchVersion(applicationId, launchVersion);
-            avmExit();
+        if (launchVersion) {
+            setLaunchVersion(applicationId, *launchVersion); // olmazsa oyun yine kurulu; "Sürüm uyarısını düzelt" yeniden dener
         }
     }
 
@@ -350,27 +349,6 @@ private:
             aes128XtsDecrypt(&context, header + sector * 0x200, encrypted.data() + sector * 0x200, 0x200);
         }
         return std::memcmp(header + 0x200, "NCA3", 4) == 0;
-    }
-    Result removeFrom(Store& store, const NcmContentMetaKey& key) {
-        std::vector<NcmContentInfo> infos(64);
-        s32 count = 0;
-        for (;;) {
-            const Result rc = ncmContentMetaDatabaseListContentInfo(&store.metas, &count, infos.data(),
-                                                                    static_cast<s32>(infos.size()), &key, 0);
-            if (R_FAILED(rc)) return rc;
-            if (static_cast<std::size_t>(count) < infos.size()) break;
-            infos.resize(infos.size() * 2);
-        }
-        Result rc = ncmContentMetaDatabaseRemove(&store.metas, &key);
-        if (R_SUCCEEDED(rc)) rc = ncmContentMetaDatabaseCommit(&store.metas);
-        for (s32 i = 0; i < count && R_SUCCEEDED(rc); ++i) {
-            // Başka bir kaydın da kullandığı içerik silinmez.
-            const auto& id = infos[static_cast<std::size_t>(i)].content_id;
-            bool orphan = false;
-            rc = ncmContentMetaDatabaseLookupOrphanContent(&store.metas, &orphan, &id, 1);
-            if (R_SUCCEEDED(rc) && orphan) ncmContentStorageDelete(&store.contents, &id);
-        }
-        return rc;
     }
     void forget(const Placeholder& placeholder) {
         std::erase_if(m_leftovers, [&placeholder](const auto& item) { return item.placeholder == placeholder; });

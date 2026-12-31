@@ -12,7 +12,7 @@ endif ()
 include(${BOREALIS_LIBRARY}/cmake/commonOption.cmake)
 include(${BOREALIS_LIBRARY}/cmake/toolchain.cmake) # project()'ten önce olmalı
 
-project(toplu-yukleyici VERSION 0.9.4 LANGUAGES C CXX ASM)
+project(toplu-yukleyici VERSION 0.10.0 LANGUAGES C CXX ASM)
 
 add_subdirectory(${BOREALIS_LIBRARY} borealis)
 # Yazı dokusu 512'den başlayıp her dolduğunda büyür ve bütün harfler yeniden çizilirdi: gezinirken takılma.
@@ -35,12 +35,17 @@ set(APP_SOURCES
     core/title.cpp
     install/content_meta.cpp
     install/copy.cpp
+    install/forward_reader.cpp
     install/installer.cpp
+    install/package_receiver.cpp
     install/ncz_decoder.cpp
     install/queue.cpp
+    install/removal.cpp
     mtp/dataset.cpp
     mtp/responder.cpp
     platform/alert.cpp
+    platform/crash_guard.cpp
+    platform/crash_report.cpp
     platform/directory_reader.cpp
     platform/file_ops.cpp
     platform/installed_games.cpp
@@ -96,6 +101,7 @@ set_source_files_properties(ui/logo.cpp PROPERTIES OBJECT_DEPENDS "${LOGO_FILES}
     COMPILE_DEFINITIONS LOGO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets/logo")
 target_include_directories(toplu-yukleyici PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(toplu-yukleyici SYSTEM PRIVATE ${USBHSFS_DIR}/include)
+target_link_options(toplu-yukleyici PRIVATE -Wl,-wrap,diagAbortWithResult) # platform/crash_guard.cpp
 target_link_libraries(toplu-yukleyici PRIVATE borealis zstd-decoder ${USBHSFS_DIR}/lib/libusbhsfs.a z nx)
 set_source_files_properties(${APP_SOURCES} PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra")
 

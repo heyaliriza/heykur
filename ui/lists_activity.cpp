@@ -52,16 +52,117 @@ ListsActivity::~ListsActivity() {
 
 void ListsActivity::onReady() {
     setHeader(tr("lists/title"), {});
-    addAction(brls::BUTTON_X, tr("lists/refresh"), [this] { load(); });
+    addAction(brls::BUTTON_X, tr("library/menu"), [this] { showMenu(); });
+    addAction(brls::BUTTON_Y, tr("lists/open_selected"), [this] { openSelected(); });
+    addAction(brls::BUTTON_RB, tr("app/select"), [this] { toggle(); });
+    enableSearch(m_state.services.askText, true);
     load();
+}
+
+void ListsActivity::showMenu() {
+    std::vector<MenuItem> items;
+    if (!m_items.empty()) {
+        items.push_back({tr("app/search_menu"), [this] { search(); }});
+    }
+    if (m_items.size() > 1) {
+        items.push_back({tr(m_selected.empty() ? "library/select_all" : "library/select_none"), [this] { toggleAll(); }});
+    }
+    items.push_back({tr("lists/refresh"), [this] { load(); }});
+    openMenu(tr("library/menu"), std::move(items));
+}
+
+// Aramada yalnız görünenler; okunamayan liste seçilmez.
+void ListsActivity::toggleAll() {
+    if (m_selected.empty()) {
+        for (const std::size_t row : visibleRows()) {
+            const auto index = itemAt(row);
+            if (index && problemText(m_items[*index].readError, m_items[*index].list.error).empty()) {
+                m_selected.insert(*index);
+            }
+        }
+    } else {
+        m_selected.clear();
+    }
+    for (std::size_t i = 0; i < m_items.size(); ++i) {
+        updateRow(i + (m_queue ? 1 : 0), itemRow(i));
+    }
+    updateControls();
+}
+
+void ListsActivity::updateControls() {
+    const std::size_t count = m_selected.size();
+    setChip(count ? tr("library/selected_count", count) : std::string{}, Tone::Accent);
+    setAction(brls::BUTTON_Y, tr("lists/open_selected"), count > 0);
+    setAction(brls::BUTTON_RB, tr("app/select"), m_items.size() > 1);
+}
+
+std::optional<std::size_t> ListsActivity::itemAt(std::size_t row) const {
+    const std::size_t first = m_queue ? 1 : 0;
+    return row >= first && row - first < m_items.size() ? std::optional(row - first) : std::nullopt;
+}
+
+Row ListsActivity::itemRow(std::size_t index) const {
+    const Item& item = m_items[index];
+    const bool selected = m_selected.contains(index);
+    const std::string where = tr(item.onUsb ? "lists/on_usb" : "lists/on_sd");
+    const std::string problem = problemText(item.readError, item.list.error);
+    return {.icon = selected ? icon::kCheck : problem.empty() ? icon::kList : icon::kWarning,
+            .title = item.name,
+            .subtitle = problem.empty() ? where : where + "  ·  " + problem,
+            .detail = problem.empty() ? (selected ? tr("library/selected") + "  ·  " : std::string{}) + tr("lists/lines", item.list.lines.size())
+                                      : std::string{},
+            .tone = problem.empty() ? Tone::Accent : Tone::Warning};
+}
+
+void ListsActivity::toggle() {
+    const auto row = focusedRow();
+    const auto index = row ? itemAt(*row) : std::nullopt;
+    if (!index || m_items.size() < 2) {
+        return;
+    }
+    if (const auto problem = problemText(m_items[*index].readError, m_items[*index].list.error); !problem.empty()) {
+        return showMessage(m_items[*index].name + "\n\n" + problem);
+    }
+    if (m_selected.erase(*index) == 0) {
+        m_selected.insert(*index);
+    }
+    updateRow(*row, itemRow(*index));
+    updateControls();
+}
+
+void ListsActivity::openSelected() {
+    if (!m_selected.empty()) {
+        openLists({m_selected.begin(), m_selected.end()});
+    }
+}
+
+// İki listede de olan satır bir kez aranır.
+void ListsActivity::openLists(const std::vector<std::size_t>& items) {
+    if (!m_state.drive(m_driveId)) {
+        brls::Application::notify(tr("home/plug_first"));
+        return;
+    }
+    std::vector<core::ListLine> lines;
+    std::set<std::string> seen;
+    for (const std::size_t index : items) {
+        for (const auto& line : m_items[index].list.lines) {
+            if (items.size() == 1 || seen.insert(line.text).second) {
+                lines.push_back(line);
+            }
+        }
+    }
+    const std::string name = items.size() == 1 ? m_items[items.front()].name : tr("lists/together", items.size());
+    brls::Application::pushActivity(new MatchActivity(m_state, m_driveId, name, std::move(lines)));
 }
 
 void ListsActivity::load() {
     const auto* drive = m_state.drive(m_driveId);
     m_drivePresent = drive != nullptr;
     m_items.clear();
+    m_selected.clear();
     m_queue.reset();
     m_loaded = false;
+    updateControls();
     showLoading(tr("app/loading"));
     brls::async([this, ticket = ++m_ticket, closed = closedFlag(), sd = m_state.services.listsDir,
                  queueFile = m_state.services.queueFile,
@@ -96,16 +197,10 @@ void ListsActivity::show(std::vector<Item> items) {
     std::vector<Row> rows;
     if (m_queue) {
         const auto left = std::count_if(m_queue->games.begin(), m_queue->games.end(), install::isWaiting);
-        rows.push_back({.icon = icon::kUpdate, .title = tr("lists/resume"), .subtitle = tr("queue/left", left), .tone = Tone::Accent});
+        rows.push_back({.icon = icon::kUpdate, .title = tr("lists/resume"), .subtitle = tr("queue/left", left), .tone = Tone::Accent, .pinned = true});
     }
-    for (const auto& item : m_items) {
-        const std::string where = tr(item.onUsb ? "lists/on_usb" : "lists/on_sd");
-        const std::string problem = problemText(item.readError, item.list.error);
-        rows.push_back({.icon = problem.empty() ? icon::kList : icon::kWarning,
-                        .title = item.name,
-                        .subtitle = problem.empty() ? where : where + "  ·  " + problem,
-                        .detail = problem.empty() ? tr("lists/lines", item.list.lines.size()) : std::string{},
-                        .tone = problem.empty() ? Tone::Accent : Tone::Warning});
+    for (std::size_t i = 0; i < m_items.size(); ++i) {
+        rows.push_back(itemRow(i));
     }
     setHeader(tr("lists/title"), m_items.empty() ? std::string{} : tr("lists/pick"));
     if (m_items.empty()) {
@@ -114,6 +209,7 @@ void ListsActivity::show(std::vector<Item> items) {
         rows.push_back({.icon = icon::kFolder, .title = "/lists/", .subtitle = tr("lists/on_usb")});
     }
     setRows(std::move(rows));
+    updateControls();
 }
 
 void ListsActivity::resume() {
@@ -139,33 +235,29 @@ void ListsActivity::onResume() {
 
 std::string ListsActivity::rowAction(std::size_t row) const {
     if (m_queue && row == 0) {
-        return tr("queue/resume");
+        return tr("app/open"); // satırın adı zaten "devam et"; uzunu alt çubuğa sığmıyor
     }
-    row -= m_queue ? 1 : 0;
-    if (row >= m_items.size()) {
+    const auto index = itemAt(row);
+    if (!index) {
         return {};
     }
-    return tr(problemText(m_items[row].readError, m_items[row].list.error).empty() ? "app/open" : "app/details");
+    return tr(problemText(m_items[*index].readError, m_items[*index].list.error).empty() ? "app/open" : "app/details");
 }
 
 void ListsActivity::onRow(std::size_t row) {
     if (m_queue && row == 0) {
         return resume();
     }
-    row -= m_queue ? 1 : 0;
-    if (row >= m_items.size()) {
+    const auto index = itemAt(row);
+    if (!index) {
         return;
     }
-    const Item& item = m_items[row];
+    const Item& item = m_items[*index];
     if (const auto problem = problemText(item.readError, item.list.error); !problem.empty()) {
         showMessage(item.name + "\n\n" + problem);
         return;
     }
-    if (!m_state.drive(m_driveId)) {
-        brls::Application::notify(tr("home/plug_first"));
-        return;
-    }
-    brls::Application::pushActivity(new MatchActivity(m_state, m_driveId, item.name, item.list.lines));
+    openLists({*index});
 }
 
 } // namespace ui

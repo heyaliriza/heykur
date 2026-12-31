@@ -17,7 +17,7 @@ include(${ROOT}/cmake/zstd.cmake)
 file(GLOB ZSTD_COMPRESS ${ZSTD_LIB}/compress/*.c) # senaryolar kendi NSZ'lerini üretir
 target_sources(zstd-decoder PRIVATE ${ZSTD_COMPRESS})
 file(GLOB APP_SOURCES CONFIGURE_DEPENDS ${ROOT}/core/*.cpp ${ROOT}/install/*.cpp ${ROOT}/mtp/*.cpp ${ROOT}/ui/*.cpp)
-add_executable(preview main.cpp ${APP_SOURCES} ${ROOT}/platform/directory_reader.cpp ${ROOT}/platform/file_ops.cpp
+add_executable(preview main.cpp ${APP_SOURCES} ${ROOT}/platform/crash_report.cpp ${ROOT}/platform/directory_reader.cpp ${ROOT}/platform/file_ops.cpp
     ${ROOT}/platform/package_reader.cpp ${ROOT}/platform/patch_copy.cpp ${ROOT}/platform/queue_file.cpp ${ROOT}/platform/scanner.cpp ${ROOT}/platform/text_file.cpp)
 set_target_properties(preview PROPERTIES CXX_STANDARD 20)
 target_compile_definitions(preview PRIVATE APP_VERSION="onizleme")

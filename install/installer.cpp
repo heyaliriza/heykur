@@ -3,6 +3,8 @@
 #include "install/copy.hpp"
 
 #include <algorithm>
+#include <exception>
+#include <map>
 
 namespace install {
 namespace {
@@ -17,6 +19,7 @@ struct Content {
     bool present = false; // aynı içerik konsolda zaten kayıtlı
     Placeholder placeholder{};
     RightsId rights{}; // sıfırsa ticket gerekmiyor
+    Hash hash{}; // yazılanın hash'i
 };
 
 struct Title {
@@ -25,11 +28,16 @@ struct Title {
     Content self; // CNMT'nin kendisi
     std::vector<Content> contents;
     std::vector<MetaKey> old; // başarıdan sonra silinecek eski sürümler
-    std::uint32_t launchVersion = 0;
+    std::optional<std::uint32_t> launchVersion; // base ve update'te: kurulu en yeni sürüm
 };
 
 bool failed(const Failure& failure) {
     return failure.reason != Reason::None;
+}
+
+// İstisna yalnız o paketi durdurur; kuyruk sıradakiyle sürer.
+Failure unexpected(const std::exception& error) {
+    return {Step::Open, Reason::Unexpected, 0, error.what()};
 }
 
 Failure systemError(Step step, Rc rc, std::string content = {}) {
@@ -50,9 +58,15 @@ public:
 
     // Paketin bütün CNMT'lerini okur. İptalde titles eksik kalır.
     Failure open();
+    // Akıştaki bütün içerikleri geçici alana alır; sonra open() onları kullanır.
+    Failure receive(ForwardReader& stream);
+    // Konsoldaki duruma göre: kurulu mu, base'i var mı, hangi eskisi silinecek.
+    Failure classify(Title& title);
     Failure readIdentities(std::vector<core::TitleIdentity>& out);
     // cancelled(): iptal edildiyse Failure boş döner.
     Failure installTitle(Title& title, const std::function<void(std::uint64_t)>& written);
+    // İçeriği geçici alana alır ve hash'ini denetler.
+    Failure copy(Content& content, Step step, const std::function<void(std::uint64_t)>& written);
     bool cancelled() const { return m_cancelled; }
 
     std::vector<Title> titles;
@@ -63,8 +77,6 @@ private:
     Failure loadMeta(const core::ContainerFile& file, Title& title);
     Failure openTitle(const core::ContainerFile& file, Title& title);
     Failure unusable(Step step, std::uint64_t offset, std::string content = {}) const;
-    Failure classify(Title& title);
-    Failure copy(Content& content, Step step, const std::function<void(std::uint64_t)>& written);
     Failure importTickets(const Title& title);
     Failure commit(Title& title);
     Failure registerOne(Content& content, std::vector<ContentId>& registered);
@@ -78,6 +90,11 @@ private:
     bool m_cancelled = false;
     std::vector<core::ContainerFile> m_files;
     std::vector<Placeholder> m_placeholders; // henüz kaydedilmemiş olanlar
+    struct Received {
+        Placeholder placeholder;
+        Hash hash;
+    };
+    std::map<std::string, Received> m_received; // akıştan geldiyse
 };
 
 const core::ContainerFile* Session::find(const std::string& name) const {
@@ -85,8 +102,19 @@ const core::ContainerFile* Session::find(const std::string& name) const {
     return it == m_files.end() ? nullptr : &*it;
 }
 
+// CNMT okunmadan önce yalnız ad bilinir; o da hash'in ilk yarısıdır.
+bool nameMatches(const ContentId& id, const Hash& hash) {
+    return std::equal(id.begin(), id.end(), hash.begin());
+}
+
 Failure Session::copy(Content& content, Step step, const std::function<void(std::uint64_t)>& written) {
     const std::string& name = content.file->name;
+    if (const auto it = m_received.find(name); it != m_received.end()) {
+        // Adı gelirken denetlendi; içerikte hash'in tamamı da tutmalı.
+        content.placeholder = it->second.placeholder;
+        const bool matches = step == Step::Meta || it->second.hash == content.info.hash;
+        return {step, matches ? Reason::None : Reason::HashMismatch, 0, name};
+    }
     if (const Rc rc = m_target.createPlaceholder(content.info.id, content.info.size, content.placeholder)) {
         return systemError(step, rc, name);
     }
@@ -108,8 +136,8 @@ Failure Session::copy(Content& content, Step step, const std::function<void(std:
     }
     // İçerikte SHA-256'nın tamamı CNMT'dekiyle karşılaştırılır. CNMT'nin tam
     // hash'i ise hiçbir yerde yazmaz; adı, hash'inin ilk yarısıdır.
-    const bool matches = step == Step::Meta ? std::equal(content.info.id.begin(), content.info.id.end(), result.hash.begin())
-                                            : result.hash == content.info.hash;
+    content.hash = result.hash;
+    const bool matches = step == Step::Meta ? nameMatches(content.info.id, result.hash) : result.hash == content.info.hash;
     if (!matches) {
         return {step, Reason::HashMismatch, 0, name};
     }
@@ -176,7 +204,7 @@ Failure Session::openTitle(const core::ContainerFile& file, Title& title) {
         if (info.type == kDeltaFragment) {
             continue;
         }
-        Content content{.info = info, .file = nullptr, .ncz = {}, .present = false, .placeholder = {}, .rights = {}};
+        Content content{.info = info, .file = nullptr, .ncz = {}, .present = false, .placeholder = {}, .rights = {}, .hash = {}};
         const std::string name = toHex(info.id);
         if (const Rc rc = m_target.hasContent(info.id, content.present)) {
             return systemError(Step::Meta, rc, name);
@@ -216,12 +244,18 @@ Failure Session::classify(Title& title) {
         return systemError(Step::Meta, rc);
     }
     const bool isProgram = info.key.type == kApplication || info.key.type == kPatch;
-    title.launchVersion = isProgram ? info.key.version : 0;
+    title.launchVersion.reset();
+    if (isProgram) {
+        title.launchVersion = info.key.version;
+    }
     info.baseMissing = info.key.type != kApplication;
+    info.state = TitleState::New;
+    info.bytes = 0;
+    title.old.clear();
     for (const auto& key : installed) {
         info.baseMissing = info.baseMissing && key.type != kApplication;
         if (isProgram && (key.type == kApplication || key.type == kPatch)) {
-            title.launchVersion = std::max(title.launchVersion, key.version);
+            title.launchVersion = std::max(*title.launchVersion, key.version);
         }
         // Bir oyunun tek update'i olur; DLC'ler kimlikleriyle ayrılır.
         if (key.type != info.key.type || (key.type != kPatch && key.id != info.key.id)) {
@@ -304,6 +338,89 @@ Failure Session::open() {
     return {};
 }
 
+Failure Session::receive(ForwardReader& stream) {
+    stream.keep(true);
+    std::vector<const core::ContainerFile*> metas;
+    if (auto failure = listMetas(metas); failed(failure)) {
+        return failure;
+    }
+    const auto isContent = [](const std::string& name) { return name.ends_with(".nca") || name.ends_with(".ncz"); };
+    std::vector<const core::ContainerFile*> files;
+    std::uint64_t needed = 0;
+    for (const auto& file : m_files) {
+        files.push_back(&file);
+        const auto id = isContent(file.name) ? contentIdFromName(file.name) : std::nullopt;
+        bool present = false;
+        if (id) {
+            if (const Rc rc = m_target.hasContent(*id, present)) {
+                return systemError(Step::Space, rc, file.name);
+            }
+        }
+        needed += id && !present ? file.size : 0;
+    }
+    std::uint64_t free = 0;
+    if (const Rc rc = m_target.freeSpace(free)) {
+        return systemError(Step::Space, rc);
+    }
+    if (free < needed) {
+        return {Step::Space, Reason::NoSpace, 0, {}};
+    }
+    // Akışta geri dönülemez: içerikler tabloya göre değil, geliş sırasıyla alınır.
+    std::sort(files.begin(), files.end(), [](const auto* a, const auto* b) { return a->offset < b->offset; });
+    for (const auto* file : files) {
+        const bool isMeta = file->name.ends_with(".cnmt.nca") || file->name.ends_with(".cnmt.ncz");
+        const auto id = isContent(file->name) ? contentIdFromName(file->name) : std::nullopt;
+        const bool isTicket = file->name.ends_with(".tik") || file->name.ends_with(".cert");
+        if (!id && !isTicket) {
+            continue;
+        }
+        // Başlık ve ticket sonra yeniden okunacak; okuyucu saklar.
+        const auto head = std::min<std::uint64_t>(file->size, id ? kNcaHeaderSize : kMaxTicketSize);
+        Bytes start(static_cast<std::size_t>(head));
+        if (!m_read(file->offset, start.data(), start.size())) {
+            return {Step::Copy, Reason::ReadFailed, 0, file->name};
+        }
+        if (!id) {
+            continue;
+        }
+        Content content;
+        content.file = file;
+        content.info.id = *id;
+        content.info.size = file->size;
+        if (file->name.ends_with(".ncz")) {
+            if (auto failure = attach(content); failed(failure)) {
+                return failure;
+            }
+            content.info.size = content.ncz->size;
+        }
+        bool present = false;
+        if (const Rc rc = m_target.hasContent(*id, present)) {
+            return systemError(Step::Copy, rc, file->name);
+        }
+        if (present && !isMeta) {
+            continue; // konsolda var; CNMT ise kurulu olsa da okunmalı
+        }
+        if (const Rc rc = m_target.freeSpace(free)) { // sıkıştırılmış olan açılınca büyür
+            return systemError(Step::Space, rc);
+        }
+        if (free < content.info.size) {
+            return {Step::Space, Reason::NoSpace, 0, {}};
+        }
+        stream.keep(false);
+        auto failure = copy(content, Step::Meta, {}); // tam hash CNMT'yle karşılaştırılacak
+        stream.keep(true);
+        if (failed(failure)) {
+            failure.step = Step::Copy;
+            return failure;
+        }
+        if (m_cancelled) {
+            return {};
+        }
+        m_received[file->name] = {content.placeholder, content.hash};
+    }
+    return {};
+}
+
 Failure Session::importTickets(const Title& title) {
     std::vector<RightsId> done;
     for (const auto& content : title.contents) {
@@ -352,7 +469,10 @@ Failure Session::registerOne(Content& content, std::vector<ContentId>& registere
 // Buradan sonra iptal yok: ya tamamı kaydedilir ya hiçbiri.
 Failure Session::commit(Title& title) {
     const auto& key = title.info.key;
+    // Bellek kayıttan önce ayrılır: arada istisna çıkarsa yarım kayıt kalırdı.
+    const Bytes record = buildMetaRecord(title.meta, title.self.info.id, title.self.info.size);
     std::vector<ContentId> registered; // yalnız bu kurulumun ekledikleri
+    registered.reserve(title.contents.size() + 1);
     Failure failure;
     for (auto& content : title.contents) {
         failure = registerOne(content, registered);
@@ -366,8 +486,7 @@ Failure Session::commit(Title& title) {
     bool recorded = false;
     if (!failed(failure)) {
         recorded = true;
-        failure = systemError(Step::Record,
-                              m_target.setMeta(key, buildMetaRecord(title.meta, title.self.info.id, title.self.info.size)));
+        failure = systemError(Step::Record, m_target.setMeta(key, record));
     }
     if (!failed(failure)) {
         failure = systemError(Step::Record, m_target.pushRecord(title.info.applicationId, key));
@@ -393,7 +512,7 @@ Failure Session::installTitle(Title& title, const std::function<void(std::uint64
     if (const Rc rc = m_target.freeSpace(free)) {
         return systemError(Step::Space, rc);
     }
-    if (free < title.info.bytes) {
+    if (m_received.empty() && free < title.info.bytes) { // akıştan gelenin yeri zaten ayrıldı
         return {Step::Space, Reason::NoSpace, 0, {}};
     }
     for (auto& content : title.contents) {
@@ -421,19 +540,7 @@ Failure Session::installTitle(Title& title, const std::function<void(std::uint64
     return commit(title);
 }
 
-} // namespace
-
-std::vector<core::TitleIdentity> readTitles(const core::ReadAt& read, Target& target, const std::atomic<bool>& cancel) {
-    std::vector<core::TitleIdentity> out;
-    Session session(read, target, cancel);
-    if (failed(session.readIdentities(out)) || session.cancelled()) {
-        return {}; // eksik liste yanlış oyunu gösterebilir
-    }
-    return out;
-}
-
-Inspection inspect(const core::ReadAt& read, Target& target, const std::atomic<bool>& cancel) {
-    Inspection out;
+void inspectInto(Inspection& out, const core::ReadAt& read, Target& target, const std::atomic<bool>& cancel) {
     out.systemVersion = target.systemVersion();
     {
         Session session(read, target, cancel);
@@ -447,17 +554,15 @@ Inspection inspect(const core::ReadAt& read, Target& target, const std::atomic<b
     if (!failed(out.failure) && !out.cancelled) {
         out.failure = systemError(Step::Space, target.freeSpace(out.free));
     }
-    return out;
 }
 
-Report install(const core::ReadAt& read, Target& target, const std::atomic<bool>& cancel,
-               const std::function<void(const Progress&)>& progress, std::uint64_t expectedApplication) {
-    Report out;
+void installInto(Report& out, const core::ReadAt& read, Target& target, const std::atomic<bool>& cancel,
+                 const std::function<void(const Progress&)>& progress, std::uint64_t expectedApplication) {
     Session session(read, target, cancel);
     out.failure = session.open();
     out.cancelled = session.cancelled();
     if (failed(out.failure) || out.cancelled) {
-        return out;
+        return;
     }
     Progress state;
     for (const auto& title : session.titles) {
@@ -488,6 +593,115 @@ Report install(const core::ReadAt& read, Target& target, const std::atomic<bool>
         if (report.outcome != Outcome::Installed) {
             break;
         }
+    }
+}
+
+} // namespace
+
+struct StreamedPackage::State {
+    State(ForwardReader::Pull pull, Target& target) : stream(std::move(pull)), session(read, target, cancelled) {}
+    ForwardReader stream;
+    const core::ReadAt read = [this](std::uint64_t offset, void* out, std::size_t size) { return stream.read(offset, out, size); };
+    std::atomic<bool> cancelled{false};
+    Session session;
+    std::vector<TitleReport> reports; // session.titles ile aynı sırada
+};
+
+StreamedPackage::StreamedPackage(ForwardReader::Pull pull, Target& target)
+    : m_state(std::make_unique<State>(std::move(pull), target)) {}
+StreamedPackage::~StreamedPackage() = default;
+
+void StreamedPackage::cancel() {
+    m_state->cancelled.store(true);
+}
+
+const std::vector<TitleReport>& StreamedPackage::titles() const {
+    return m_state->reports;
+}
+
+Failure StreamedPackage::receive() {
+    auto& s = *m_state;
+    try {
+        auto failure = s.session.receive(s.stream);
+        if (!failed(failure) && !s.session.cancelled()) {
+            failure = s.session.open();
+        }
+        if (!failed(failure) && s.session.cancelled()) {
+            failure = {Step::Copy, Reason::ReadFailed, 0, {}}; // yarıda kesildi
+        }
+        // Eksik ya da uyuşmayan içerik beklemeye alınmaz, PC'ye hemen söylenir.
+        for (auto& title : s.session.titles) {
+            for (auto& content : title.contents) {
+                if (!failed(failure) && !content.present) {
+                    failure = s.session.copy(content, Step::Copy, {});
+                }
+            }
+        }
+        if (!failed(failure)) {
+            for (const auto& title : s.session.titles) {
+                s.reports.push_back({title.info, Outcome::NotAttempted, {}});
+            }
+        }
+        return failure;
+    } catch (const std::exception& error) {
+        return unexpected(error);
+    }
+}
+
+void StreamedPackage::commit(bool addOns) {
+    auto& s = *m_state;
+    for (std::size_t i = 0; i < s.reports.size(); ++i) {
+        auto& report = s.reports[i];
+        auto& title = s.session.titles[i];
+        if (report.outcome != Outcome::NotAttempted) {
+            continue;
+        }
+        try {
+            report.failure = s.session.classify(title); // beklerken base gelmiş olabilir
+            report.info = title.info;
+            if (failed(report.failure)) {
+                report.outcome = Outcome::Failed;
+            } else if (title.info.state != TitleState::New) {
+                report.outcome = Outcome::Skipped;
+            } else if (!title.info.baseMissing && (addOns || title.info.key.type < kAddOn)) {
+                report.failure = s.session.installTitle(title, {});
+                report.outcome = failed(report.failure) ? Outcome::Failed : Outcome::Installed;
+            }
+        } catch (const std::exception& error) {
+            report.failure = unexpected(error);
+            report.outcome = Outcome::Failed;
+        }
+    }
+}
+
+std::vector<core::TitleIdentity> readTitles(const core::ReadAt& read, Target& target, const std::atomic<bool>& cancel) try {
+    std::vector<core::TitleIdentity> out;
+    Session session(read, target, cancel);
+    if (failed(session.readIdentities(out)) || session.cancelled()) {
+        return {}; // eksik liste yanlış oyunu gösterebilir
+    }
+    return out;
+} catch (const std::exception&) {
+    return {};
+}
+
+Inspection inspect(const core::ReadAt& read, Target& target, const std::atomic<bool>& cancel) {
+    Inspection out;
+    try {
+        inspectInto(out, read, target, cancel);
+    } catch (const std::exception& error) {
+        out.failure = unexpected(error);
+    }
+    return out;
+}
+
+Report install(const core::ReadAt& read, Target& target, const std::atomic<bool>& cancel,
+               const std::function<void(const Progress&)>& progress, std::uint64_t expectedApplication) {
+    Report out;
+    try {
+        installInto(out, read, target, cancel, progress, expectedApplication);
+    } catch (const std::exception& error) {
+        out.failure = unexpected(error);
     }
     return out;
 }

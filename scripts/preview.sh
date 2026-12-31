@@ -33,6 +33,7 @@ list <<'LIST' | xargs -P 8 -L 1 sh -c 'docker run --rm -v "$PWD/build/preview":/
     -v "$PWD/tests/preview/scenario.sh":/s.sh:ro -v "$PWD/build/onizleme":/shots toplu-onizleme bash /s.sh "$1" "$2"' run \
     && echo "görüntüler: build/onizleme/" || { echo "önizlemede hata var, bak: build/onizleme/*.log" >&2; exit 1; }
 pc LIGHT
+pc-yukle DARK
 kuyruk DARK
 dosyalar LIGHT
 liste LIGHT
@@ -47,5 +48,10 @@ toplu LIGHT
 iki-disk LIGHT
 sorunlar DARK
 kolaylik LIGHT
+secim LIGHT
+arama DARK
 bildirim DARK
+cok LIGHT
+cok-uzun DARK
+cok-kapandi LIGHT
 LIST

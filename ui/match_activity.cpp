@@ -39,8 +39,9 @@ MatchActivity::MatchActivity(AppState& state, std::string driveId, std::string l
     : ScanActivity(state, std::move(driveId), listName), m_listName(listName), m_lines(std::move(lines)) {}
 
 void MatchActivity::onReady() {
-    addAction(brls::BUTTON_X, tr("library/rescan"), [this] { rescan(); });
+    addAction(brls::BUTTON_X, tr("library/scan"), [this] { rescan(); });
     addAction(brls::BUTTON_Y, tr("match/summary"), [this] { openSummary(); });
+    enableSearch(m_state.services.askText);
     scan();
 }
 
@@ -88,6 +89,7 @@ void MatchActivity::show(std::size_t focus) {
             } else {
                 const auto& game = m_scan->library.games[*match.game];
                 row.icon = icon::kCheck;
+                row.keywords = gameTitle(game);
                 row.subtitle = gameTitle(game) + "  ·  " + gameSummary(m_scan->library, game);
                 row.detail = tr("match/found");
                 row.tone = Tone::Accent;

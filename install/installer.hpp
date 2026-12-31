@@ -5,10 +5,12 @@
 
 #include "core/container.hpp"
 #include "core/library.hpp"
+#include "install/forward_reader.hpp"
 #include "install/target.hpp"
 
 #include <atomic>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -27,6 +29,8 @@ enum class Reason {
     NoSpace,
     WrongGame,      // paket, dosya adındaki oyuna ait değil
     WriteFailed,    // yama SD karta yazılamadı; rc: errno
+    Unexpected,     // istisna; content: açıklaması
+    Crashed,        // geçen sefer bu paket işlenirken uygulama çöktü; denenmedi
 };
 struct Failure {
     Step step = Step::Open; // Target: hedef depolama açılamadı
@@ -81,5 +85,24 @@ struct Progress {
 // expectedApplication: 0 değilse paket yalnız bu oyuna aitse kurulur.
 Report install(const core::ReadAt& read, Target& target, const std::atomic<bool>& cancel,
                const std::function<void(const Progress&)>& progress = {}, std::uint64_t expectedApplication = 0);
+
+// Sırayla gelen paket (PC'den atılan dosya): içerikler geldikçe geçici alana yazılır ve denetlenir,
+// konsola kaydı ayrıdır. Böylece update base'den önce gelse de base'den sonra kaydedilir.
+class StreamedPackage {
+public:
+    StreamedPackage(ForwardReader::Pull pull, Target& target);
+    ~StreamedPackage(); // kaydedilmemiş içerikleri siler
+    void cancel(); // başka thread'den; süren receive en kısa sürede döner
+
+    Failure receive();
+    const std::vector<TitleReport>& titles() const;
+    // Sırası gelenleri kaydeder. Base'i olmayan bekler, addOns false ise DLC de bekler;
+    // bekleyenlerin sonucu NotAttempted kalır.
+    void commit(bool addOns);
+
+private:
+    struct State;
+    std::unique_ptr<State> m_state;
+};
 
 } // namespace install

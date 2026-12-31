@@ -23,6 +23,7 @@
 #include <iostream>
 #include <mutex>
 #include <optional>
+#include <set>
 
 namespace fs = std::filesystem;
 using namespace std::chrono_literals;
@@ -58,6 +59,38 @@ std::optional<float> footerGap() {
     auto* left = hints->getParent()->getChildren().at(1);
     return hints->getX() - left->getX() - left->getWidth();
 }
+// Konsoldaki çizici (dk_renderer.cpp) her karenin komutlarını sabit boyda alana yazar; taşarsa
+// uygulama kapanır. Bir çağrının kapladığı yer oradaki komutlardan üstten hesaplanır.
+struct FrameCost {
+    std::size_t now = 0, most = 0;
+    NVGparams real{};
+} g_cost;
+constexpr std::size_t kUniforms = 184 + 16 + 24 + 12; // pushConstants, bindUniformBuffer, bindTextures
+constexpr std::size_t kDraw = 40, kBlend = 40, kDepth = 72;
+
+void countFrames(NVGcontext* vg) {
+    NVGparams* params = nvgInternalParams(vg);
+    g_cost.real = *params;
+    params->renderFill = [](void* p, NVGpaint* paint, NVGcompositeOperationState op, NVGscissor* sc, float fringe, const float* bounds, const NVGpath* paths, int n) {
+        const auto count = static_cast<std::size_t>(n);
+        g_cost.now += kBlend + (n == 1 && paths[0].convex ? kUniforms + 2 * kDraw : 2 * kUniforms + 4 * kDepth + 64 + (2 * count + 1) * kDraw);
+        g_cost.real.renderFill(p, paint, op, sc, fringe, bounds, paths, n);
+    };
+    params->renderStroke = [](void* p, NVGpaint* paint, NVGcompositeOperationState op, NVGscissor* sc, float fringe, float width, const NVGpath* paths, int n) {
+        g_cost.now += kBlend + 2 * kUniforms + 4 * kDepth + 16 + 3 * static_cast<std::size_t>(n) * kDraw;
+        g_cost.real.renderStroke(p, paint, op, sc, fringe, width, paths, n);
+    };
+    params->renderTriangles = [](void* p, NVGpaint* paint, NVGcompositeOperationState op, NVGscissor* sc, const NVGvertex* v, int n, float fringe) {
+        g_cost.now += kBlend + kUniforms + kDraw;
+        g_cost.real.renderTriangles(p, paint, op, sc, v, n, fringe);
+    };
+    params->renderFlush = [](void* p) {
+        g_cost.most = std::max(g_cost.most, g_cost.now + 512);
+        g_cost.now = 0;
+        g_cost.real.renderFlush(p);
+    };
+}
+
 constexpr float kBattery = 44 + 21; // konsolda solda pil de var, burada yok
 constexpr float kFooterSpare = 20;  // "Yükle (128)" gibi uzayan yazılar
 
@@ -157,7 +190,7 @@ void makeDisk(const std::string& scenario) {
     put(kDisk / "kimliksiz.xci", 700 * MB);
     put(kDisk / "eksik.nsp/01", 5 * MB);
     put(kDisk / "notlar.txt", 12);
-    if (scenario == "kuyruk" || scenario == "devam" || scenario == "dolu" || scenario == "toplu" || scenario == "yamalar" || scenario == "kolaylik" || scenario == "bildirim") {
+    if (scenario == "kuyruk" || scenario == "devam" || scenario == "dolu" || scenario == "toplu" || scenario == "yamalar" || scenario == "kolaylik" || scenario == "bildirim" || scenario == "arama") {
         const auto save = [](const std::string& name, const fake::Files& files) {
             const auto data = fake::makeNsp(files);
             std::ofstream(kDisk / name, std::ios::binary).write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
@@ -178,7 +211,27 @@ void makeDisk(const std::string& scenario) {
         fs::create_directories("/tmp/sd/lists");
         std::ofstream("/tmp/sd/lists/oyunlar.txt") << (scenario == "dolu" ? "aaa deneme\nccc son\n" : scenario == "bildirim" ? "bbb bozuk\nccc son\n" : "aaa deneme\nbbb bozuk\nanimal crossing\nccc son\n");
     }
-    if (scenario == "yamalar") {
+    if (scenario.starts_with("cok")) { // ekrana sığmayan kuyruk
+        const int count = scenario == "cok-uzun" ? 60 : 17;
+        for (int i = 0; i < count; ++i) {
+            const std::uint64_t app = 0x0100000001000000 + static_cast<std::uint64_t>(i) * 0x10000;
+            for (const bool update : {false, true}) {
+                const install::MetaKey key{app + (update ? 0x800 : 0), update ? 65536U : 0U, update ? install::kPatch : install::kApplication};
+                const auto data = fake::makeNsp(fake::titleFiles({fake::FakeTitle{
+                    key, app, 0, {{1, fake::pattern((scenario == "cok-uzun" ? 1 : 4) * MB, static_cast<std::uint8_t>(i * 2 + update + 1))}}}}));
+                std::ofstream(kDisk / ("Aa Oyun " + std::to_string(100 + i) + " [" + core::formatTitleId(key.id) + "][v" + std::to_string(key.version) + "].nsp"),
+                              std::ios::binary).write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+            }
+        }
+    }
+    if (scenario == "cok-kapandi") { // geçen sefer dokuzuncu oyunun base'inde kapanmış
+        fs::create_directories("/tmp/sd");
+        std::ofstream("/tmp/sd/kapanma.txt") << "Aa Oyun 108 [0100000001080000][v0].nsp\n101 7F8812345678 1A2B3C 1A2B90 45CD0 88F1C 2424F0 B6640 7F88123456 1A2B3C 1A2B90 45CD0 88F1C 2424F0 B6640";
+    }
+    if (scenario == "arama") {
+        std::ofstream("/tmp/sd/lists/ekler.txt") << "aaa deneme\nZelda Breath of the Wild\n";
+    }
+    if (scenario == "yamalar" || scenario == "arama") {
         const auto file = [](const fs::path& path, const std::string& data) {
             fs::create_directories(path.parent_path());
             std::ofstream(path) << data;
@@ -283,6 +336,7 @@ int main(int argc, char** argv) {
         return EXIT_FAILURE;
     }
     brls::Application::createWindow(ui::tr("app/title"));
+    countFrames(brls::Application::getNVGContext());
     brls::Application::setGlobalQuit(true);
 
     std::vector<bool> remounts;        // istenen kipler
@@ -293,6 +347,14 @@ int main(int argc, char** argv) {
     std::mutex alertLock;
     std::string alerts; // "+st": başarılı, ses ve titreşim
     int sleeps = 0;
+    int droppedRecords = 0;
+    struct { // arka plandan yazılır
+        std::mutex mutex;
+        std::string path;
+        std::set<std::string> all;
+        void set(const std::string& now) { const std::lock_guard lock(mutex); path = now; if (!now.empty()) all.insert(now); }
+        std::size_t seen() { const std::lock_guard lock(mutex); return path.empty() ? all.size() : 0; }
+    } working;
     const auto played = [&] { const std::lock_guard lock(alertLock); return alerts; };
     fake::Cable* cable = nullptr; // PC bağlantısı ekranı açıkken dolu
     fake::Console console;
@@ -305,7 +367,7 @@ int main(int argc, char** argv) {
         install::install(file.reader(), target, cancel);
         console.free = 45 * MB;
     }
-    if (s.name == "kolaylik") { // Aaa eksik update'li, Zelda tam, Ccc yüklü; Bbb ve Animal Crossing yok
+    if (s.name == "kolaylik" || s.name == "arama") { // Aaa eksik update'li, Zelda tam, Ccc yüklü; Bbb ve Animal Crossing yok
         const auto has = [&](std::uint64_t id, std::uint32_t version, std::uint8_t type) {
             console.metas.push_back({id & ~0x1FFFULL, {id, version, type}});
         };
@@ -316,7 +378,7 @@ int main(int argc, char** argv) {
         has(kGameC, 0, install::kApplication);
         has(0x0100000000D00000, 0, install::kApplication);
     }
-    console.writeDelay = 250ms;
+    console.writeDelay = s.name.starts_with("cok") ? 5ms : 250ms;
     ui::AppState* app = nullptr;
     ui::AppState state({
         .appletMode = s.name == "applet",
@@ -329,6 +391,9 @@ int main(int argc, char** argv) {
         .speedFile = "/tmp/sd/hiz.txt",
         .sdRoot = "/tmp/sd/",
         .settingsFile = "/tmp/sd/ayarlar.txt",
+        .crashFile = "/tmp/sd/kapanma.txt",
+        .blockedFile = "/tmp/sd/sorunlu.txt",
+        .working = [&working](const std::string& path) { working.set(path); },
         .switchTimeoutMs = 1500,
         .sleepDelayMs = 6000,
         .remount =
@@ -395,10 +460,29 @@ int main(int argc, char** argv) {
             }
             return 0;
         },
-        .removeInstalledGame = [&](std::uint64_t id) -> std::uint32_t {
-            std::this_thread::sleep_for(300ms);
-            if (id == kGameC) return 0x10;
-            std::erase_if(console.metas, [id](const auto& meta) { return meta.first == id; });
+        .removeInstalledGame = [&](std::uint64_t id) {
+            return install::removeGame({
+                .askSystem = [&, id]() -> install::Rc { // Zelda'da "oldu" der ama hiçbir şey silmez
+                    if (id == kGameC) return 0x10;
+                    if (id != 0x01007EF00011E000) std::erase_if(console.metas, [id](const auto& meta) { return meta.first == id; });
+                    return 0;
+                },
+                .remaining = [&, id](std::vector<install::MetaKey>& out) -> install::Rc {
+                    for (const auto& [game, key] : console.metas) {
+                        if (game == id) out.push_back(key);
+                    }
+                    return 0;
+                },
+                .removePart = [&](const install::MetaKey& key) -> install::Rc {
+                    std::erase_if(console.metas, [&key](const auto& meta) { return meta.second == key; });
+                    return 0;
+                },
+                .dropRecord = [&droppedRecords] { ++droppedRecords; return install::Rc{0}; },
+                .wait = [] { std::this_thread::sleep_for(100ms); },
+            });
+        },
+        .repairLaunchVersion = [](std::uint64_t id, core::LaunchVersion& out) -> std::uint32_t {
+            out = {.installed = 65536, .required = 65536, .dlc = id == kGameC ? 131072U : 0U, .known = id == 0x01007EF00011E000 ? 786432U : 0U};
             return 0;
         },
         .playAlert = [&](bool ok, bool sound, bool rumble) {
@@ -478,6 +562,130 @@ int main(int argc, char** argv) {
         s.expect([&] { return !state.isWritable(kId) && remounts == std::vector<bool>{true, false}; },
                  "çıkınca salt okunura döndü", 1500ms);
         s.shot("13-ana");
+    } else if (s.name == "secim") { // Dosyalar: arama, toplu silme ve taşıma
+        const auto files = std::make_shared<std::string>();
+        s.add(500ms, plug);
+        openTile(Files);
+        s.add(300ms, [&] { typed = "zelda"; });
+        s.press(brls::BUTTON_BACK, 900ms);
+        s.shot("01-arama", 900ms);
+        menu(3); // tümünü seç: dört Zelda paketi
+        s.shot("02-tumu", 700ms);
+        menu(1); // toplu sil
+        yes();   // düzenleme
+        s.expect([&] { return state.isWritable(kId); }, "düzenleme açıldı", 1500ms);
+        s.shot("03-toplu-silme-sorusu", 900ms);
+        s.press(brls::BUTTON_A); // vazgeç
+        s.expect([&] { return snapshot() == before; }, "vazgeçince hiçbir şey silinmedi", 700ms);
+        s.shot("04-secim-duruyor");
+        menu(1);
+        yes();
+        s.expect([] {
+            return fs::is_empty(kDisk / "DLC") && !fs::exists(kDisk / "Zelda Breath of the Wild [01007EF00011E000][v0].nsp") &&
+                   std::distance(fs::directory_iterator(kDisk / "Update"), {}) == 1 && std::distance(fs::directory_iterator(kDisk), {}) == 7;
+        }, "yalnız seçilen dört dosya silindi", 1200ms);
+        s.shot("05-silindi", 900ms);
+        s.press(brls::BUTTON_B); // aramadan klasöre
+        menu(3);
+        menu(1);
+        s.shot("05b-yedi-oge", 1200ms); // düğmeler ekranda kalmalı
+        s.press(brls::BUTTON_A);
+        s.press(brls::BUTTON_B, 700ms);
+        s.press(brls::BUTTON_RB, 900ms); // Animal Crossing klasörü
+        s.press(brls::BUTTON_NAV_DOWN);
+        s.press(brls::BUTTON_A); // seçim varken A klasörü açmaz, seçer
+        s.shot("06-klasor-secimi");
+        s.press(brls::BUTTON_X);
+        s.shot("07-menu", 700ms);
+        s.press(brls::BUTTON_B);
+        s.press(brls::BUTTON_B, 700ms); // önce seçimi bırakır
+        s.shot("08-secim-birakildi");
+        for (int i = 0; i < 3; ++i) s.press(brls::BUTTON_NAV_DOWN, 200ms);
+        s.press(brls::BUTTON_A); // kimliksiz.xci
+        s.press(brls::BUTTON_NAV_DOWN, 300ms);
+        s.press(brls::BUTTON_A); // notlar.txt
+        menu(0); // toplu taşı
+        s.shot("09-tasima", 700ms);
+        for (int i = 0; i < 4; ++i) s.press(brls::BUTTON_NAV_UP, 200ms);
+        s.press(brls::BUTTON_A); // DLC
+        s.press(brls::BUTTON_Y, 900ms);
+        s.expect([] {
+            return fs::exists(kDisk / "DLC/kimliksiz.xci") && fs::exists(kDisk / "DLC/notlar.txt") && !fs::exists(kDisk / "notlar.txt") &&
+                   std::distance(fs::directory_iterator(kDisk), {}) == 5;
+        }, "iki dosya birlikte taşındı", 900ms);
+        s.shot("10-tasindi", 900ms);
+        // Aynı adlı dosya: biri taşınır, öteki yerinde kalır ve söylenir.
+        s.add(0ms, [files] { std::ofstream(kDisk / "notlar.txt") << "eski"; *files = text(kDisk / "notlar.txt"); });
+        menu(2); // tek öğe seçilmedi: odaktaki silinecek; vazgeçilir
+        s.press(brls::BUTTON_A, 1200ms);
+        menu(3); // tümünü seç
+        menu(0);
+        s.press(brls::BUTTON_B, 700ms);
+        s.press(brls::BUTTON_Y, 900ms);
+        s.expect([files] {
+            return fs::exists(kDisk / "kimliksiz.xci") && text(kDisk / "notlar.txt") == *files && fs::file_size(kDisk / "DLC/notlar.txt") == 12;
+        }, "var olanın üzerine yazılmadı, öteki taşındı", 900ms);
+        s.shot("11-biri-tasinamadi", 700ms);
+        s.press(brls::BUTTON_A);
+        s.press(brls::BUTTON_X, 900ms); // taşımadan vazgeç
+        s.add(0ms, [&] { typed = "olmayan"; });
+        s.press(brls::BUTTON_BACK);
+        s.shot("12-bulunamadi", 900ms);
+        s.press(brls::BUTTON_B);
+        s.press(brls::BUTTON_B, 900ms);
+        s.expect([&] { return !state.isWritable(kId) && remounts == std::vector<bool>{true, false}; }, "çıkınca salt okunura döndü", 2000ms);
+        s.shot("13-ana", 900ms);
+    } else if (s.name == "arama") { // öteki ekranlarda arama ve toplu seçim
+        s.add(500ms, plug);
+        openTile(Lists);
+        s.press(brls::BUTTON_RB, 900ms); // ekler.txt
+        s.press(brls::BUTTON_NAV_DOWN);
+        s.press(brls::BUTTON_RB); // oyunlar.txt
+        s.shot("01-iki-liste");
+        s.press(brls::BUTTON_Y);
+        s.shot("02-birlikte", 1500ms); // Aaa bir kez: beş satır
+        s.add(0ms, [&] { typed = "ccc"; });
+        s.press(brls::BUTTON_BACK);
+        s.shot("03-eslesmede-arama", 700ms);
+        s.press(brls::BUTTON_B); // aramayı kapatır
+        s.press(brls::BUTTON_Y, 700ms);
+        s.shot("04-son-liste", 1500ms);
+        menu(1); // hepsini çıkar
+        s.shot("05-hepsi-cikti", 700ms);
+        s.press(brls::BUTTON_BACK);
+        menu(1); // aramada yalnız Ccc geri gelir (canContinue yok: 1 = geri al)
+        s.shot("06-yalniz-ccc", 700ms);
+        s.press(brls::BUTTON_Y);
+        s.shot("07-kuyrukta", 1800ms);
+        s.press(brls::BUTTON_BACK);
+        s.shot("08-kuyrukta-arama", 700ms);
+        s.press(brls::BUTTON_B);
+        s.press(brls::BUTTON_B, 700ms);
+        s.press(brls::BUTTON_B, 1200ms);
+        s.press(brls::BUTTON_B, 900ms);
+        s.press(brls::BUTTON_B, 900ms);
+        for (int i = 0; i < 2; ++i) s.press(brls::BUTTON_NAV_RIGHT, i ? 200ms : 900ms);
+        s.press(brls::BUTTON_A); // yamalar
+        s.shot("09-yamalar", 1500ms);
+        menu(1); // seçimi kaldır
+        menu(1); // tümünü seç: Ccc'nin iki yaması seçilmez
+        s.shot("10-yamalar-tumu", 500ms);
+        s.press(brls::BUTTON_B, 900ms);
+        s.press(brls::BUTTON_NAV_RIGHT, 900ms);
+        s.press(brls::BUTTON_A); // yüklü oyunlar
+        s.shot("11-yuklu", 1500ms);
+        s.add(0ms, [&] { typed = "Oyun 1"; });
+        s.press(brls::BUTTON_BACK);
+        menu(1); // tümünü seç: yalnız aramada görünen
+        s.shot("12-yuklu-arama", 700ms);
+        s.press(brls::BUTTON_Y);
+        yes();
+        s.expect([&] { return console.metas.size() >= 5 && std::none_of(console.metas.begin(), console.metas.end(), [](const auto& meta) { return meta.first == kGameA; }); },
+                 "yalnız aramada seçilen oyun kaldırıldı", 1500ms);
+        s.shot("13-kaldirildi", 1200ms);
+        menu(1);
+        s.shot("14-tumu", 700ms); // açık olan oyun seçilmez
+        s.expect([&] { return snapshot() == before && remounts.empty(); }, "USB'de hiçbir şey değişmedi");
     } else if (s.name == "oyunlar") {
         s.add(500ms, plug);
         openTile(Games);
@@ -719,6 +927,52 @@ int main(int argc, char** argv) {
             return has(fake::cardPattern(24 * MB, 1)) && has(fake::pattern(40 * MB, 2)) && has(fake::pattern(12 * MB, 3));
         }, "açılan içerik özgün NCA ile bayt bayt aynı");
         s.expect([&] { return snapshot() == before && remounts.empty(); }, "USB'de hiçbir şey değişmedi");
+    } else if (s.name == "cok-kapandi") {
+        s.shot("01-neden", 1500ms);
+        s.expect([] { return fs::exists("/tmp/sd/sorunlu.txt") && !fs::exists("/tmp/sd/kapanma.txt"); }, "çökme kaydı okundu, paket işaretlendi");
+        s.press(brls::BUTTON_A);
+        s.add(500ms, plug);
+        openTile(Games);
+        s.add(900ms, [] {});
+        for (int i = 0; i < 17; ++i) {
+            s.press(brls::BUTTON_A, 60ms);
+            s.press(brls::BUTTON_NAV_DOWN, 60ms);
+        }
+        s.press(brls::BUTTON_Y);
+        s.add(1500ms, [] {});
+        s.press(brls::BUTTON_Y);
+        s.expect([&] { return console.records.size() == 32; }, "kapatan paket atlandı, diğer 16 oyun yüklendi", 3000ms);
+        s.expect([&] { return working.seen() == 33 && !working.all.contains("Aa Oyun 108 [0100000001080000][v0].nsp"); }, "sorunlu paket hiç açılmadı", 900ms);
+        s.shot("02-sonuc", 900ms);
+        s.press(brls::BUTTON_X); // yeniden dene
+        s.expect([] { return !fs::exists("/tmp/sd/sorunlu.txt"); }, "yeniden denemede işaret kalktı", 900ms);
+        s.press(brls::BUTTON_Y);
+        s.expect([&] { return console.records.size() == 34; }, "yeniden denenince o oyun da yüklendi", 2000ms);
+        s.expect([&] { return snapshot() == before && remounts.empty(); }, "USB'de hiçbir şey değişmedi");
+    } else if (s.name == "cok" || s.name == "cok-uzun") {
+        const std::size_t count = s.name == "cok" ? 17 : 60;
+        s.add(500ms, plug);
+        openTile(Games);
+        s.add(900ms, [] {});
+        for (std::size_t i = 0; i < count; ++i) {
+            s.press(brls::BUTTON_A, 60ms);
+            s.press(brls::BUTTON_NAV_DOWN, 60ms);
+        }
+        s.shot("01-secili");
+        s.press(brls::BUTTON_Y);
+        s.shot("02-ozet", 2000ms);
+        s.press(brls::BUTTON_Y);
+        s.add(900ms, [] {});
+        // Kurulum sürerken listede gezinilir: satırlar yenilenirken odak kaymamalı.
+        for (int i = 0; i < 12; ++i) s.press(brls::BUTTON_NAV_DOWN, 60ms);
+        s.shot("03-suruyor", 300ms);
+        for (int i = 0; i < 12; ++i) s.press(brls::BUTTON_NAV_UP, 60ms);
+        for (int i = 0; i < 4; ++i) {
+            s.expect([&, count, i] { return console.records.size() >= count * 2 * static_cast<std::size_t>(i + 1) / 4; }, "kurulum ilerliyor", 200ms);
+        }
+        s.expect([&, count] { return console.records.size() == count * 2 && console.placeholders.empty(); }, "bütün oyunlar base ve update ile kuruldu", 500ms);
+        s.shot("04-sonuc", 1500ms);
+        s.expect([&] { return snapshot() == before && remounts.empty(); }, "USB'de hiçbir şey değişmedi");
     } else if (s.name == "toplu") {
         const auto order = [&] {
             std::vector<std::uint64_t> out;
@@ -853,6 +1107,61 @@ int main(int argc, char** argv) {
         openTile(Pc); // yeniden açılabilir
         s.shot("07-yeniden", 900ms);
         s.add(0ms, [pcThread] { pcThread->join(); }); // ekran açıkken uygulama kapanır
+    } else if (s.name == "pc-yukle") {
+        const auto pcThread = std::make_shared<std::thread>();
+        const auto codes = std::make_shared<std::vector<int>>();
+        const auto send = [&cable, codes, pcThread](std::vector<std::pair<std::u16string, fake::Bytes>> files) {
+            if (pcThread->joinable()) pcThread->join();
+            *pcThread = std::thread([&cable, codes, files = std::move(files)] {
+                fake::Pc pc(*cable);
+                pc.ask(0x1003);
+                pc.ask(0x1002, {1});
+                for (const auto& [name, data] : files) {
+                    pc.ask(0x100C, {0x00020001, 0xFFFFFFFF}, fake::Pc::objectInfo(name, static_cast<std::uint32_t>(data.size())));
+                    codes->push_back(pc.ask(0x100D, {}, data).code);
+                }
+            });
+        };
+        const auto package = [](std::uint64_t id, std::uint32_t version, std::uint8_t type, std::size_t size, std::uint8_t seed) {
+            return fake::makeNsp(fake::titleFiles({fake::FakeTitle{{id, version, type}, id & ~0x1FFFULL, 0, {{1, fake::pattern(size, seed)}}}}));
+        };
+        openTile(Pc);
+        s.shot("01-bekliyor", 900ms);
+        // Ters sırayla: önce DLC ve update, en son base.
+        s.add(0ms, [send, package] {
+            send({{u"Aaa Deneme DLC.nsp", package(kGameA + 0x1001, 0, install::kAddOn, 2 * MB, 3)},
+                  {u"Aaa Deneme [v65536].nsp", package(kGameA + 0x800, 65536, install::kPatch, 4 * MB, 2)}});
+        });
+        s.expect([codes] { return codes->size() == 2; }, "update ve DLC geldi", 2500ms);
+        s.expect([&] { return console.records.empty() && console.placeholders.size() == 4; }, "base gelmeden kaydedilmedi");
+        s.shot("02-base-bekleniyor", 500ms);
+        s.press(brls::BUTTON_B);
+        s.shot("03-cikis-sorusu", 900ms);
+        s.press(brls::BUTTON_A); // vazgeç
+        s.add(500ms, [send, package] {
+            send({{u"Aaa Deneme [v0].nsp", package(kGameA, 0, install::kApplication, 60 * MB, 1)}});
+        });
+        s.shot("04-yukleniyor", 1200ms);
+        s.expect([&] { return console.records.size() == 3 && console.placeholders.empty(); }, "üçü de yüklendi", 9000ms);
+        s.expect([&] {
+            return console.records[0].second.type == install::kApplication && console.records[1].second.type == install::kPatch &&
+                   console.records[2].second.type == install::kAddOn && console.launchVersion == 65536;
+        }, "sıra: base, update, DLC");
+        s.add(0ms, [send, package] {
+            auto broken = package(kGameB, 0, install::kApplication, 8 * MB, 4);
+            broken[4 * MB] ^= 1;
+            send({{u"Aaa Deneme [v65536].nsp", package(kGameA + 0x800, 65536, install::kPatch, 4 * MB, 2)}, {u"Bbb Bozuk.nsp", broken}});
+        });
+        s.expect([&, codes] { return codes->size() == 5 && codes->back() == 0x2002 && console.records.size() == 3 && console.placeholders.empty(); },
+                 "bozuk paket yüklenmedi", 3500ms);
+        s.shot("05-bitti", 500ms);
+        s.add(0ms, [send, package] { send({{u"Ccc.nsp", package(kGameC, 0, install::kApplication, 60 * MB, 6)}}); });
+        s.press(brls::BUTTON_B, 1000ms);
+        s.shot("06-surerken-cikis", 700ms);
+        yes();
+        s.expect([&] { return console.records.size() == 3 && console.placeholders.empty(); }, "kapatınca yarım içerik kalmadı", 1500ms);
+        s.shot("07-ana", 500ms);
+        s.add(0ms, [pcThread] { pcThread->join(); });
     } else if (s.name == "kolaylik") {
         const auto saved = std::make_shared<std::string>();
         s.add(500ms, plug);
@@ -925,6 +1234,10 @@ int main(int argc, char** argv) {
         s.press(brls::BUTTON_NAV_RIGHT, 200ms);
         s.press(brls::BUTTON_A);
         s.shot("15-yuklu-oyunlar", 1500ms);
+        menu(3); // sürüm uyarısını düzelt, hepsi
+        s.shot("15b-surum-uyarisi", 1500ms);
+        s.press(brls::BUTTON_A);
+        s.add(500ms, [] {});
         s.press(brls::BUTTON_A); // en büyük açık durumda: seçilemez
         s.press(brls::BUTTON_Y);
         s.press(brls::BUTTON_NAV_DOWN);
@@ -939,7 +1252,7 @@ int main(int argc, char** argv) {
         s.press(brls::BUTTON_Y);
         yes();
         s.shot("18-kaldirma-sonucu", 1800ms);
-        s.expect([&] { return console.metas.size() == 3; }, "yalnız onaylanan oyun kaldırıldı");
+        s.expect([&] { return console.metas.size() == 3 && droppedRecords == 1; }, "sistemin bıraktığı oyun da gerçekten kaldırıldı, yalnız onaylanan");
         s.press(brls::BUTTON_A);
         s.press(brls::BUTTON_B, 1200ms);
     } else if (s.name == "bildirim") {
@@ -1125,6 +1438,8 @@ int main(int argc, char** argv) {
         std::cerr << "satır değiştirme: ortanca " << s.moves[s.moves.size() / 2] << " ms, en çok " << s.moves.back() << " ms ("
                   << s.moves.size() << ")" << std::endl;
     }
+    std::cerr << "en ağır kare: " << g_cost.most << " bayt komut" << std::endl;
+    s.check(g_cost.most < 0x20000 * 3 / 4, "çizim komutları konsolun alanına sığıyor");
     std::cerr << s.name << ": " << s.failures << " hata" << std::endl;
     return s.failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

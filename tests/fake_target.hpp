@@ -231,7 +231,7 @@ public:
         });
         return 0;
     }
-    void finish(std::uint64_t, std::uint32_t version) override { c.launchVersion = version; }
+    void finish(std::uint64_t, std::optional<std::uint32_t> version) override { c.launchVersion = version.value_or(c.launchVersion); }
 
 private:
     Rc fail(const std::string& name, int after = 0) { return c.failAt == name && m_calls[name]++ >= after ? kError : 0; }

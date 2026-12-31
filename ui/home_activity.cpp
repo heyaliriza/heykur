@@ -60,6 +60,11 @@ void HomeActivity::onContentAvailable() {
     m_card->updateActionHint(brls::BUTTON_A, tr("app/select"));
     m_shortcut->updateActionHint(brls::BUTTON_A, tr("app/select"));
     refresh();
+    brls::sync([this, closed = m_closed] { // ekran açıldıktan sonra
+        if (!closed->load()) {
+            showCrash();
+        }
+    });
 }
 
 void HomeActivity::bindTile(brls::Box* tile, std::function<void()> action) {
@@ -102,6 +107,34 @@ void HomeActivity::refresh() {
     m_driveDetail->setText(detail);
     measureSpace(*drive);
     offerResume();
+}
+
+// Geçen sefer uygulama çöktüyse nedenini gösterir.
+void HomeActivity::showCrash() {
+    const auto crash = m_state.takeCrash();
+    if (!crash) {
+        return;
+    }
+    std::string text = tr("app/crashed");
+    if (!crash->package.empty()) {
+        text += "\n\n" + tr("app/crashed_package", core::shortName(core::baseName(crash->package), 44));
+    }
+    std::string code = crash->code; // pencereye sığan kadarı; tamamı dosyada
+    std::size_t end = 0;
+    for (int i = 0; i < 7 && end != std::string::npos; ++i) {
+        end = code.find(' ', end + 1);
+    }
+    code = code.substr(0, end);
+    auto* dialog = new brls::Dialog(text + "\n\n" + tr("app/crashed_code", APP_VERSION, code));
+    dialog->setCancelable(false);
+    dialog->addButton(tr("app/ok"), [this, closed = m_closed] {
+        brls::sync([this, closed] {
+            if (!closed->load()) {
+                refresh(); // yarım kalan kuyruk şimdi sorulsun
+            }
+        });
+    });
+    dialog->open();
 }
 
 void HomeActivity::offerResume() {

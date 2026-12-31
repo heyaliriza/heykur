@@ -106,4 +106,24 @@ bool isModifiablePath(std::string_view path) {
     return true;
 }
 
+PathSet::PathSet(const std::vector<std::string>& paths) {
+    for (const auto& path : paths) {
+        m_paths.insert(lowered(path));
+    }
+}
+
+bool PathSet::covers(std::string_view path) const {
+    return m_paths.contains(lowered(path)) || coversParent(path);
+}
+
+bool PathSet::coversParent(std::string_view path) const {
+    const std::string full = lowered(path);
+    for (auto slash = full.rfind('/'); slash != std::string::npos && slash > 0; slash = full.rfind('/', slash - 1)) {
+        if (m_paths.contains(std::string_view(full).substr(0, slash))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace core

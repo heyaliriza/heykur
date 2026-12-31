@@ -1,5 +1,6 @@
 #include "platform/directory_reader.hpp"
 
+#include <algorithm>
 #include <cerrno>
 #include <cstring>
 #include <dirent.h>
@@ -96,6 +97,51 @@ ReadResult readDirectory(const std::string& path, const std::atomic<bool>& cance
     readAll(dir, out, cancel, includeHidden);
     closedir(dir);
     core::sortEntries(out.entries);
+    return out;
+}
+
+FindResult findFiles(const std::string& root, const std::string& folder, const std::function<bool(const std::string&)>& matches,
+                     std::size_t limit, const std::atomic<bool>& cancel,
+                     const std::function<void(std::size_t, std::size_t)>& progress) {
+    FindResult out;
+    std::vector<std::string> pending{folder};
+    std::size_t folders = 0;
+    while (!pending.empty() && !out.more) {
+        const std::string current = std::move(pending.back());
+        pending.pop_back();
+        const auto listing = readDirectory(current.empty() ? root : core::joinPath(root, current), cancel);
+        if (listing.cancelled || cancel.load()) {
+            out.cancelled = true;
+            return out;
+        }
+        if (listing.error) {
+            if (current == folder) {
+                out.error = listing.error;
+                return out;
+            }
+            ++out.failedFolders;
+            continue;
+        }
+        for (const auto& entry : listing.entries) {
+            const std::string path = current.empty() ? entry.name : core::joinPath(current, entry.name);
+            if (matches(entry.name)) {
+                if (out.files.size() == limit) {
+                    out.more = true;
+                    break;
+                }
+                out.files.push_back({path, entry});
+            }
+            if (entry.isDir) {
+                pending.push_back(path);
+            }
+        }
+        if (progress) {
+            progress(++folders, out.files.size());
+        }
+    }
+    std::sort(out.files.begin(), out.files.end(), [](const FoundFile& a, const FoundFile& b) {
+        return a.entry.name == b.entry.name ? core::naturalLess(a.path, b.path) : core::naturalLess(a.entry.name, b.entry.name);
+    });
     return out;
 }
 

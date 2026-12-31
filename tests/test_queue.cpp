@@ -1,5 +1,7 @@
 // Kuyruk: sıra, atlama, hata, duraklatma, disk kopması ve yarıda kalma.
 #include "install/queue.hpp"
+#include "install/removal.hpp"
+#include "platform/crash_report.hpp"
 #include "platform/queue_file.hpp"
 #include "platform/text_file.hpp"
 #include "tests/check.hpp"
@@ -9,6 +11,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <stdexcept>
 #include <thread>
 #include <unistd.h>
 
@@ -508,7 +511,150 @@ void testResume() {
 
 } // namespace
 
+// Kaldırma: "oldu" denip silinmeyen oyun ekranda kaldırıldı görünmemeli.
+void testRemoval() {
+    struct Console {
+        std::vector<MetaKey> parts{{kA, 0, kApplication}, {kA + 0x800, 65536, kPatch}, {kA + 0x1001, 0, kAddOn}};
+        Rc system = 0;           // sistemin yanıtı
+        std::size_t deletes = 0; // sistemin gerçekten sildiği
+        int late = -1;           // kaçıncı beklemede bitirir
+        Rc readError = 0;
+        Rc partError = 0;        // update silinemez
+        bool lies = false;       // doğrudan silme de "oldu" der, silmez
+        Rc recordError = 0;
+        int drops = 0, waits = 0, direct = 0;
+        RemovalResult run() {
+            return removeGame({
+                .askSystem = [this] { parts.erase(parts.begin(), parts.begin() + static_cast<std::ptrdiff_t>(deletes)); return system; },
+                .remaining = [this](std::vector<MetaKey>& out) { out = parts; return readError; },
+                .removePart = [this](const MetaKey& key) -> Rc {
+                    ++direct;
+                    if (key.type == kPatch && partError) return partError;
+                    if (!lies) std::erase(parts, key);
+                    return 0;
+                },
+                .dropRecord = [this] { ++drops; return recordError; },
+                .wait = [this] { if (++waits == late) parts.clear(); },
+            });
+        }
+    };
+    Console normal{.deletes = 3};
+    CHECK(normal.run().ok() && normal.direct == 0 && normal.drops == 0 && normal.waits == 0);
+    Console nothing; // sistem 0 döner, hiçbir şey silmez
+    const auto cleaned = nothing.run();
+    CHECK(cleaned.ok() && cleaned.direct == 3 && nothing.parts.empty() && nothing.drops == 1);
+    Console baseOnly{.deletes = 1}; // update ve DLC kalmış
+    CHECK(baseOnly.run().direct == 2 && baseOnly.parts.empty());
+    Console slow{.late = 2};
+    CHECK(slow.run().ok() && slow.direct == 0 && slow.waits == 2);
+    Console unknown{.system = kNoApplicationRecord, .recordError = kNoApplicationRecord}; // ns'in kaydı yok, içerik duruyor
+    CHECK(unknown.run().ok() && unknown.parts.empty());
+    Console refused{.system = 0x1234}; // reddedince zorlanmaz
+    const auto no = refused.run();
+    CHECK(!no.ok() && no.error == 0x1234 && no.left == 3 && refused.direct == 0 && refused.drops == 0 && refused.parts.size() == 3);
+    Console partly{.partError = 0x55};
+    const auto some = partly.run();
+    CHECK(!some.ok() && some.error == 0x55 && some.left == 1 && some.direct == 2 && partly.drops == 0);
+    Console lying{.lies = true};
+    const auto still = lying.run();
+    CHECK(!still.ok() && still.error == 0 && still.left == 3 && lying.drops == 0);
+    Console blind{.deletes = 3, .readError = 0x77}; // denetlenemedi: başarılı denmez
+    CHECK(!blind.run().ok());
+}
+
+// Bir pakette çıkan istisna yalnız onu düşürür. Eskiden 17 oyunluk kuyrukta uygulama kapanırdı.
+void testUnexpected() {
+    enum class At { ReadFirst, ReadThread, ReaderStart, DecoderStart, Hasher, Create, Write };
+    struct Fragile : FakeTarget {
+        using FakeTarget::FakeTarget;
+        At at{};
+        std::atomic<bool> armed{false};
+        void fire(At here) { if (armed && at == here) throw std::runtime_error("patladı"); }
+        std::unique_ptr<Hasher> hasher() override { fire(At::Hasher); return FakeTarget::hasher(); }
+        void onWorkerThread(int index) override { fire(index ? At::DecoderStart : At::ReaderStart); }
+        Rc createPlaceholder(const ContentId& id, std::uint64_t size, Placeholder& out) override {
+            fire(At::Create);
+            return FakeTarget::createPlaceholder(id, size, out);
+        }
+        Rc write(const Placeholder& p, std::uint64_t offset, const void* data, std::size_t size) override {
+            fire(At::Write);
+            return FakeTarget::write(p, offset, data, size);
+        }
+    };
+    constexpr std::size_t kGames = 17, kBad = 8;
+    for (const bool installing : {false, true}) {
+        for (const auto at : {At::ReadFirst, At::ReadThread, At::ReaderStart, At::DecoderStart, At::Hasher, At::Create, At::Write}) {
+            if (!installing && (at == At::ReadThread || at == At::ReaderStart)) {
+                continue; // denetimde küçük dosya thread açmadan okunur
+            }
+            World w;
+            Queue queue;
+            for (std::size_t i = 0; i < kGames; ++i) {
+                const std::uint64_t id = kA + i * 0x10000;
+                const std::string name = "oyun" + std::to_string(i);
+                w.disk[name + "/base"] = makeNsp(compressed(titleFiles({base(id)})));
+                w.put(name + "/update", update(id, 65536));
+                queue.games.push_back(game(id, name));
+            }
+            Fragile target(w.console);
+            target.at = at;
+            bool phase = !installing; // denetimde mi, yüklemede mi patlasın
+            auto hooks = w.hooks();
+            hooks.open = [&, open = w.hooks().open](const Job& job) -> core::ReadAt {
+                const bool bad = phase && job.path == "oyun" + std::to_string(kBad) + "/base";
+                target.armed = bad;
+                return [&, bad, read = open(job), caller = std::this_thread::get_id(), calls = std::make_shared<std::atomic<int>>(0)](std::uint64_t offset, void* out, std::size_t size) {
+                    const int call = ++*calls;
+                    if (bad && ((at == At::ReadFirst && call == 1) || (at == At::ReadThread && std::this_thread::get_id() != caller))) throw std::bad_alloc();
+                    return read(offset, out, size);
+                };
+            };
+            QueueControl control;
+            CHECK(checkQueue(queue, target, control, hooks) == QueueStop::Finished);
+            phase = true;
+            target.armed = false;
+            CHECK(runQueue(queue, target, control, hooks) == QueueStop::Finished);
+            const auto counts = countJobs(queue);
+            const auto& job = queue.games[kBad].jobs[0];
+            CHECK(job.state == JobState::Failed && job.failure.reason == Reason::Unexpected && !job.failure.content.empty());
+            CHECK(queue.games[kBad].jobs[1].skip == SkipReason::BaseFailed);
+            CHECK(counts.installed == (kGames - 1) * 2 && counts.failed == 1 && counts.waiting == 0);
+            CHECK(w.console.placeholders.empty() && w.console.records.size() == (kGames - 1) * 2);
+            const auto loaded = parseQueue(serializeQueue(queue)); // yeni neden kayıttan da okunur
+            CHECK(loaded && loaded->games[kBad].jobs[0].failure.reason == Reason::Unexpected);
+        }
+    }
+}
+
+void testCrash() {
+    char buffer[64];
+    const std::uint64_t places[]{0, 0x1A2B3C, 0xFF};
+    const auto size = platform::writeCrash(buffer, "a/oyun.nsp", 0x101, places);
+    const auto crash = platform::parseCrash({buffer, size});
+    CHECK(crash && crash->package == "a/oyun.nsp" && crash->code == "101 0 1A2B3C FF");
+    CHECK(platform::writeCrash(std::span(buffer, 8), "a/oyun.nsp", 1, places) == 7 && !platform::parseCrash("a/oyun"));
+    CHECK(!platform::parseCrash("") && !platform::parseCrash("x\n") && platform::parseCrash("\n4A8")->package.empty());
+
+    // Geçen sefer çöken paket açılmaz bile; oyunu atlanır, diğerleri yüklenir.
+    Queue queue;
+    World w = threeGames(queue);
+    auto hooks = w.hooks();
+    int opened = 0;
+    hooks.open = [&, open = w.hooks().open](const Job& job) { opened += job.path == "b/base"; return open(job); };
+    hooks.blocked = [](const Job& job) { return job.path == "b/base"; };
+    QueueControl control;
+    CHECK(w.go(queue, hooks, control) == QueueStop::Finished && opened == 0);
+    CHECK(queue.games[1].jobs[0].failure.reason == Reason::Crashed && queue.games[1].jobs[1].skip == SkipReason::BaseFailed);
+    CHECK((w.order() == std::vector<std::uint64_t>{kA, kA + 0x800, kA + 0x1001, kC, kC + 0x800}));
+    hooks.blocked = {};
+    retryFailed(queue);
+    CHECK(w.go(queue, hooks, control) == QueueStop::Finished && countJobs(queue).installed == 7);
+}
+
 void testQueue() {
+    testCrash();
+    testUnexpected();
+    testRemoval();
     testBuild();
     testOrder();
     testCheck();

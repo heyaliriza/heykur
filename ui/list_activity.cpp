@@ -1,5 +1,8 @@
 #include "ui/list_activity.hpp"
 
+#include "core/game_view.hpp"
+#include "ui/error_text.hpp"
+#include "ui/icons.hpp"
 #include "ui/text.hpp"
 
 #include <algorithm>
@@ -51,7 +54,12 @@ void ListActivity::onContentAvailable() {
         tr("app/back"), brls::BUTTON_B,
         [this](brls::View*) {
             brls::sync([this, closed = closedFlag()] {
-                if (!closed->load() && isOnTop()) {
+                if (closed->load() || !isOnTop()) {
+                    return;
+                }
+                if (!m_filter.empty() && !m_isLoading) {
+                    setFilter({}, focusedRow().value_or(0));
+                } else {
                     onBack();
                 }
             });
@@ -101,7 +109,13 @@ void ListActivity::onResume() {
 
 void ListActivity::setHeader(const std::string& title, const std::string& subtitle) {
     m_title->setText(title);
-    setTextOrHide(m_subtitle, subtitle);
+    m_heading = subtitle;
+    showHeader();
+}
+
+void ListActivity::showHeader() {
+    setTextOrHide(m_subtitle, m_filter.empty() ? m_heading
+                                               : tr("library/searching", m_filter) + "  ·  " + tr("app/results", visibleRows().size()));
 }
 
 void ListActivity::setChip(const std::string& text, Tone tone) {
@@ -136,13 +150,79 @@ void ListActivity::setRows(std::vector<Row> rows, std::size_t focus) {
     }
     m_loading->setVisibility(brls::Visibility::GONE);
     m_list->setAlpha(1);
-    m_list->setDefaultCellFocus(brls::IndexPath(0, focus));
+    showVisible(focus);
+}
+
+void ListActivity::setMessage(Row row) {
+    m_filter.clear();
+    setRows({std::move(row)});
+}
+
+// Satırları aramaya göre süzüp listeyi baştan kurar.
+void ListActivity::showVisible(std::size_t focus) {
+    m_visible.clear();
+    std::size_t position = 0;
+    for (std::size_t i = 0; i < m_rows.size(); ++i) {
+        const Row& row = m_rows[i];
+        if (m_filter.empty() || row.pinned || core::matchesSearch(row.title + " " + row.keywords, m_filter)) {
+            position = i <= focus ? m_visible.size() : position;
+            m_visible.push_back(i);
+        }
+    }
+    showHeader();
+    if (m_ask) {
+        m_root->setActionAvailable(brls::BUTTON_BACK, m_rows.size() > 1);
+        brls::Application::getGlobalHintsUpdateEvent()->fire();
+    }
+    m_list->setDefaultCellFocus(brls::IndexPath(0, position));
     m_list->reloadData();
     takeFocus();
 }
 
+void ListActivity::setFilter(const std::string& filter, std::size_t focus) {
+    m_filter = filter;
+    showVisible(focus);
+}
+
+void ListActivity::enableSearch(AskText ask, bool hidden) {
+    m_ask = std::move(ask);
+    addAction(brls::BUTTON_BACK, tr("library/search"), [this] { search(); }, hidden);
+}
+
+void ListActivity::search() {
+    m_ask(tr("app/search_title"), tr("library/search_hint"), m_filter, [this, closed = closedFlag()](const std::string& typed) {
+        if (!closed->load() && !m_isLoading) {
+            setFilter(trim(typed), 0);
+        }
+    });
+}
+
+std::vector<std::size_t> ListActivity::visibleRows() const {
+    std::vector<std::size_t> out;
+    std::copy_if(m_visible.begin(), m_visible.end(), std::back_inserter(out), [this](std::size_t i) { return !m_rows[i].pinned; });
+    return out;
+}
+
+void ListActivity::openMenu(const std::string& title, std::vector<MenuItem> items) {
+    std::vector<std::string> names;
+    for (const auto& item : items) {
+        names.push_back(item.name);
+    }
+    brls::Application::pushActivity(new brls::Activity(new brls::Dropdown(
+        title, names, [](int) {}, -1, [items = std::move(items), closed = closedFlag()](int index) {
+            // Menü kapandıktan sonra çalışır.
+            brls::sync([items, closed, index] {
+                if (!closed->load() && index >= 0) {
+                    items.at(static_cast<std::size_t>(index)).action();
+                }
+            });
+        })));
+}
+
 void ListActivity::showLoading(const std::string& text) {
     m_isLoading = true;
+    m_filter.clear(); // yeni liste geliyor
+    showHeader();
     const std::uint64_t ticket = ++m_loadingTicket;
     m_loadingText->setText(text);
     setLoadingDetail({});
@@ -185,11 +265,11 @@ std::optional<std::size_t> ListActivity::focusedRow() const {
         return std::nullopt;
     }
     const auto row = static_cast<std::size_t>(cell->getIndexPath().row);
-    return row < m_rows.size() ? std::optional(row) : std::nullopt;
+    return row < m_visible.size() ? std::optional(m_visible[row]) : std::nullopt;
 }
 
 int ListActivity::numberOfRows(brls::RecyclerFrame*, int) {
-    return static_cast<int>(m_rows.size());
+    return std::max(1, static_cast<int>(m_visible.size()));
 }
 
 brls::RecyclerCell* ListActivity::cellForRow(brls::RecyclerFrame* recycler, brls::IndexPath index) {
@@ -200,6 +280,11 @@ brls::RecyclerCell* ListActivity::cellForRow(brls::RecyclerFrame* recycler, brls
 
 void ListActivity::updateRow(std::size_t index, Row row) {
     m_rows.at(index) = std::move(row);
+    const auto visible = std::lower_bound(m_visible.begin(), m_visible.end(), index);
+    if (visible == m_visible.end() || *visible != index) {
+        return; // aramada gizli
+    }
+    const auto position = static_cast<std::size_t>(visible - m_visible.begin());
     for (auto* view : m_list->getChildren()) {
         auto* box = dynamic_cast<brls::Box*>(view);
         if (!box) {
@@ -207,8 +292,8 @@ void ListActivity::updateRow(std::size_t index, Row row) {
         }
         for (auto* child : box->getChildren()) { // yalnız görünen hücreler
             auto* cell = dynamic_cast<RowCell*>(child);
-            if (cell && static_cast<std::size_t>(cell->getIndexPath().row) == index) {
-                fillCell(cell, index);
+            if (cell && static_cast<std::size_t>(cell->getIndexPath().row) == position) {
+                fillCell(cell, position);
             }
         }
     }
@@ -225,9 +310,11 @@ void ListActivity::refreshRows(std::vector<Row> rows, std::size_t focus) {
     }
 }
 
-void ListActivity::fillCell(brls::RecyclerCell* view, std::size_t index) const {
+void ListActivity::fillCell(brls::RecyclerCell* view, std::size_t position) const {
     auto* cell = static_cast<RowCell*>(view);
-    const Row& row = m_rows.at(index);
+    const bool none = m_visible.empty();
+    const Row noMatch{.icon = icon::kHelp, .title = tr("app/no_match"), .subtitle = tr("app/no_match_detail")};
+    const Row& row = none ? noMatch : m_rows.at(m_visible.at(position));
     cell->badge->setVisibility(row.icon.empty() ? brls::Visibility::GONE : brls::Visibility::VISIBLE);
     cell->badge->setBackgroundColor(toneBackground(row.tone));
     cell->icon->setText(row.icon);
@@ -235,7 +322,7 @@ void ListActivity::fillCell(brls::RecyclerCell* view, std::size_t index) const {
     cell->title->setText(row.title);
     setTextOrHide(cell->subtitle, row.subtitle);
     setTextOrHide(cell->detail, row.detail);
-    const std::string action = rowAction(index);
+    const std::string action = none ? std::string{} : rowAction(m_visible[position]);
     cell->updateActionHint(brls::BUTTON_A, action.empty() ? tr("app/select") : action);
     cell->setActionAvailable(brls::BUTTON_A, !action.empty());
 }
@@ -243,8 +330,8 @@ void ListActivity::fillCell(brls::RecyclerCell* view, std::size_t index) const {
 void ListActivity::didSelectRowAt(brls::RecyclerFrame*, brls::IndexPath index) {
     const auto row = static_cast<std::size_t>(index.row);
     brls::sync([this, row, closed = closedFlag()] {
-        if (!closed->load() && isOnTop() && !m_isLoading && row < m_rows.size()) {
-            onRow(row);
+        if (!closed->load() && isOnTop() && !m_isLoading && row < m_visible.size()) {
+            onRow(m_visible[row]);
         }
     });
 }

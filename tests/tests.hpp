@@ -7,3 +7,4 @@ void testInstaller();
 void testFormats();
 void testQueue();
 void testMtp();
+void testReceiver();

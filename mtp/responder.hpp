@@ -3,6 +3,7 @@
 // akış AOSP'nin MtpServer'ı (Apache-2.0) örnek alınarak yeniden yazıldı.
 #pragma once
 
+#include "mtp/package_sink.hpp"
 #include "mtp/transport.hpp"
 
 #include <cstdint>
@@ -28,6 +29,9 @@ struct Config {
     std::string storageName; // PC'de görünen ad
     std::string version;
     std::function<Space()> space;
+    // İkinci depo: atılan paket dosya olarak yazılmaz, kurulur. Boşsa PC'de görünmez.
+    PackageSink* packages = nullptr;
+    std::string packagesName = {};
 };
 
 struct Done {
@@ -41,6 +45,7 @@ struct Done {
 struct Status {
     bool connected = false; // PC oturum açtı
     std::string file;       // süren aktarım; yoksa boş
+    bool package = false;   // süren aktarım kuruluyor
     bool toConsole = true;
     std::uint64_t done = 0;
     std::uint64_t total = 0;    // 0: boyut bilinmiyor
@@ -61,7 +66,7 @@ private:
         std::string name;
     };
     struct Object {
-        std::string path;
+        std::string path; // kurulum deposunda boş
         bool isDir = false;
         std::uint64_t size = 0;
         std::int64_t modified = 0;
@@ -71,6 +76,7 @@ private:
         std::string path;
         std::string name;
         std::optional<std::uint64_t> size;
+        bool package = false;
     };
     struct Request {
         std::uint16_t code = 0;
@@ -94,6 +100,9 @@ private:
     Link getObject(std::uint64_t offset, std::optional<std::uint32_t> length);
     Link sendObjectInfo();
     Link sendObject();
+    Link sendPackage(const Pending& pending);
+    Link addPackageObject(std::uint32_t requestedParent, std::uint32_t parent, std::uint16_t format, std::uint32_t size,
+                          const std::string& name);
     Link deleteObject();
     Link moveObject();
     Link getDeviceProp(bool describe);
@@ -105,11 +114,17 @@ private:
     std::uint32_t handleFor(std::uint32_t parent, const std::string& name);
     std::optional<std::string> pathOf(std::uint32_t handle) const; // 0: kök
     std::optional<Object> find(std::uint32_t handle) const;
+    bool isPackage(std::uint32_t handle) const; // kurulum deposunda mı
+    std::uint32_t storageOf(std::uint32_t handle) const;
+    std::uint32_t parentOf(std::uint32_t handle) const; // PC'ye söylenecek üst; kökte 0
+    // İstekteki 0xFFFFFFFF ya da 0: o deponun kökü.
+    std::uint32_t resolveParent(std::uint32_t storage, std::uint32_t requested) const;
+    bool isStorage(std::uint32_t storage) const;
     bool list(std::uint32_t parent, bool recursive, std::vector<std::uint32_t>& out);
     std::uint16_t relocate(std::uint32_t handle, std::uint32_t parent, const std::string& name);
     void resetSession();
 
-    void begin(const std::string& file, std::uint64_t total, bool toConsole);
+    void begin(const std::string& file, std::uint64_t total, bool toConsole, bool package = false);
     void advance(std::uint64_t bytes);
     void finish(const std::string& name, std::uint64_t bytes, bool toConsole, bool ok);
 
@@ -121,6 +136,7 @@ private:
     std::uint32_t m_next = 1;
     std::map<std::uint32_t, Node> m_nodes;
     std::map<std::pair<std::uint32_t, std::string>, std::uint32_t> m_handles;
+    std::map<std::uint32_t, Object> m_packages; // kurulum deposunda PC'ye gösterilenler; diskte yoklar
     std::optional<Pending> m_pending;
 
     mutable std::mutex m_mutex; // yalnız m_status

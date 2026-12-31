@@ -14,14 +14,64 @@ PatchesActivity::PatchesActivity(AppState& state, std::string driveId)
     : ScanActivity(state, std::move(driveId), tr("patches/title")) {}
 
 void PatchesActivity::onReady() {
-    addAction(brls::BUTTON_X, tr("library/rescan"), [this] { rescan(); });
+    addAction(brls::BUTTON_X, tr("library/scan"), [this] {
+        if (m_scan) {
+            showMenu();
+        } else {
+            rescan();
+        }
+    });
     addAction(brls::BUTTON_Y, tr("patches/copy"), [this] { copySelected(); });
+    enableSearch(m_state.services.askText, true);
     scan();
+}
+
+void PatchesActivity::showMenu() {
+    std::vector<MenuItem> items;
+    if (!m_scan->patches.empty()) {
+        items.push_back({tr("app/search_menu"), [this] { search(); }});
+        items.push_back({tr(m_selected.empty() ? "library/select_all" : "library/select_none"), [this] { toggleAll(); }});
+    }
+    items.push_back({tr("library/rescan"), [this] { rescan(); }});
+    openMenu(tr("library/menu"), std::move(items));
+}
+
+// Arama açıkken yalnız görünenler. Aynı klasöre gidecek birden çok yama varsa
+// hangisi olacağını kullanıcı seçer.
+void PatchesActivity::toggleAll() {
+    if (!m_scan) {
+        return;
+    }
+    const auto& patches = m_scan->patches;
+    std::set<std::uint64_t> ambiguous;
+    if (m_selected.empty()) {
+        for (const std::size_t row : visibleRows()) {
+            if (row >= patches.size() || !patches[row].titleId) {
+                continue;
+            }
+            const auto same = std::count_if(patches.begin(), patches.end(), [&](const auto& p) { return p.titleId == patches[row].titleId; });
+            if (same > 1) {
+                ambiguous.insert(patches[row].titleId);
+            } else {
+                m_selected.insert(row);
+            }
+        }
+    } else {
+        m_selected.clear();
+    }
+    for (std::size_t i = 0; i < patches.size(); ++i) {
+        updateRow(i, patchRow(i));
+    }
+    updateControls();
+    if (!ambiguous.empty()) {
+        brls::Application::notify(tr("patches/ambiguous", ambiguous.size()));
+    }
 }
 
 void PatchesActivity::onScanCleared() {
     m_selected.clear();
     setChip({});
+    setAction(brls::BUTTON_X, tr("library/scan"));
     setAction(brls::BUTTON_Y, tr("patches/copy"), false);
 }
 
@@ -43,6 +93,7 @@ Row PatchesActivity::patchRow(std::size_t index) const {
 void PatchesActivity::updateControls() {
     const std::size_t count = m_selected.size();
     setChip(count ? tr("library/selected_count", count) : std::string{}, Tone::Accent);
+    setAction(brls::BUTTON_X, tr("library/menu"));
     setAction(brls::BUTTON_Y, count ? tr("patches/copy_count", count) : tr("patches/copy"), count > 0);
 }
 

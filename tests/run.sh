@@ -15,7 +15,7 @@ fi
 gunzip -c tests/usb_driver/exfat.img.gz >build/tests/exfat.img
 # Gruplar birbirinden bağımsızdır, aynı anda çalışır.
 pids=
-for group in listing library shortcut lists installer formats queue mtp; do
+for group in listing library shortcut lists installer formats queue mtp receiver; do
     ./build/tests/core_tests "$group" &
     pids="$pids $!"
 done

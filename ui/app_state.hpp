@@ -5,6 +5,7 @@
 #include "core/alert_settings.hpp"
 #include "install/target.hpp"
 #include "mtp/transport.hpp"
+#include "platform/crash_report.hpp"
 #include "platform/installed_games.hpp"
 #include "platform/storage_space.hpp"
 #include "platform/usb_drive.hpp"
@@ -17,8 +18,10 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace ui {
@@ -37,6 +40,9 @@ struct Services {
     std::string speedFile;   // ölçülen yükleme hızı
     std::string sdRoot;      // PC bağlantısında görünen klasör
     std::string settingsFile; // yükleme bitince ne olacağı
+    std::string crashFile;    // uygulama çöktüyse kaydı
+    std::string blockedFile;  // işlenirken uygulamanın çöktüğü paketler
+    std::function<void(const std::string& path)> working = [](const std::string&) {}; // çökerse suçlanacak paket; boşsa yok
     long switchTimeoutMs = 20000; // disk bu sürede geri gelmezse vazgeçilir
     long sleepDelayMs = 30000;    // uykudan önce vazgeçme süresi
     // Arka plan thread'inde çağrılır. Diskleri ayırıp istenen kipte yeniden bağlar.
@@ -54,7 +60,8 @@ struct Services {
     std::function<std::uint32_t(std::vector<platform::InstalledGame>& out, const std::atomic<bool>& cancel,
                                 const std::function<void(std::size_t done, std::size_t total)>& progress)>
         listInstalledGames;
-    std::function<std::uint32_t(std::uint64_t id)> removeInstalledGame;
+    std::function<install::RemovalResult(std::uint64_t id)> removeInstalledGame;
+    std::function<std::uint32_t(std::uint64_t id, core::LaunchVersion& out)> repairLaunchVersion;
     std::function<void(bool ok, bool sound, bool rumble)> playAlert; // kendi thread'inde çağrılır
     std::function<std::uint32_t()> sleep;
     std::function<void(const std::string& title, const std::string& hint, const std::string& initial,
@@ -107,6 +114,12 @@ public:
     void alert(bool ok) { alert(ok, m_alerts.sound, m_alerts.rumble); }
     void alert(bool ok, bool sound, bool rumble);
 
+    // Geçen sefer uygulama çöktüyse; bir kez döner.
+    std::optional<platform::Crash> takeCrash() { return std::exchange(m_crash, std::nullopt); }
+    // Bunlar işlenirken uygulama çökmüştü; kullanıcı yeniden denemek isteyene kadar atlanır.
+    const std::set<std::string>& blocked() const { return m_blocked; }
+    void unblock();
+
     bool switching() const { return m_pending.has_value(); }
     void setWritable(bool writable, const std::string& id, SwitchCallback done);
 
@@ -129,6 +142,8 @@ private:
     std::shared_ptr<const Scan> m_scan;
     std::uint64_t m_rates[2]{}; // SD kart, dahili; 0: ölçülmedi
     core::AlertSettings m_alerts;
+    std::optional<platform::Crash> m_crash;
+    std::set<std::string> m_blocked;
     std::thread m_alertThread; // kuyruk sürerken de çalabilsin diye brls::async kullanılmaz
     std::atomic<bool> m_alerting = false;
 };

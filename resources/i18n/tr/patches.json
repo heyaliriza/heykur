@@ -1,6 +1,7 @@
 {
   "title": "Türkçe yamalar",
   "subtitle": "{} yama  ·  SD karttaki atmosphere/contents klasörüne kopyalanır",
+  "ambiguous": "{} oyunun birden çok yaması var, onları kendin seç",
   "copy": "Kopyala",
   "copy_count": "Kopyala ({})",
   "on_sd": "SD kartta var",

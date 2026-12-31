@@ -57,7 +57,9 @@ template <typename Work, typename Done>
 void runBusy(const std::string& text, bool cancellable, Work work, Done done, const std::string& question = {}) {
     auto cancel = std::make_shared<std::atomic<bool>>(false);
     auto* busy = BusyActivity::open(text, cancel, cancellable, question);
-    brls::async([busy, closed = busy->closedFlag(), cancel, work = std::move(work), done = std::move(done)] {
+    // Tek nesne: seçilen dosyalar gibi uzun listeler her adımda kopyalanmasın.
+    auto finish = std::make_shared<Done>(std::move(done));
+    brls::async([busy, closed = busy->closedFlag(), cancel, work = std::move(work), finish] {
         const auto onScreen = [busy, closed](std::function<void()> action) {
             brls::sync([closed, action = std::move(action)] {
                 if (!closed->load()) {
@@ -74,7 +76,7 @@ void runBusy(const std::string& text, bool cancellable, Work work, Done done, co
             });
         };
         auto result = std::make_shared<decltype(work(*cancel, report))>(work(*cancel, report));
-        onScreen([busy, result, done] { busy->close([result, done] { done(*result); }); });
+        onScreen([busy, result, finish] { busy->close([result, finish] { (*finish)(*result); }); });
     });
 }
 

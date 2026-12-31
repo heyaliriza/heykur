@@ -102,7 +102,7 @@ void testInstall() {
     CHECK(c.contents.size() == 6 && c.metas.size() == 2 && c.launchVersion == 131072);
     const auto older = run(c, nspOf({update(65536, 3)}));
     CHECK(older.titles[0].outcome == Outcome::Skipped && older.titles[0].info.state == TitleState::NewerInstalled);
-    CHECK(run(c, nspOf({dlc(0, 5)})).titles[0].outcome == Outcome::Installed && c.launchVersion == 0 && c.metas.size() == 3);
+    CHECK(run(c, nspOf({dlc(0, 5)})).titles[0].outcome == Outcome::Installed && c.launchVersion == 131072 && c.metas.size() == 3);
 }
 
 void testWarnings() {

@@ -15,7 +15,18 @@
 namespace ui {
 namespace {
 
-core::SizePair measurePackage(const std::string& root, const core::Package& package) {
+// Ölçerken uygulama kapanırsa suçlu paket bilinsin; daha önce kapatan paket açılmaz.
+struct Watched {
+    std::set<std::string> blocked;
+    std::function<void(const std::string&)> working;
+};
+
+core::SizePair measurePackage(const std::string& root, const core::Package& package, const Watched& watched) {
+    if (watched.blocked.contains(package.path)) {
+        return core::packageSize(package, std::nullopt);
+    }
+    watched.working(package.path);
+    brls::Logger::info("boyut ölçülüyor: {}", package.path);
     const platform::PackageReader file(core::joinPath(root, package.path));
     const auto files = core::listContainer(file.reader());
     const auto installed = files ? core::installedBytes(file.reader(), *files) : std::nullopt;
@@ -25,18 +36,18 @@ core::SizePair measurePackage(const std::string& root, const core::Package& pack
     return core::packageSize(package, installed);
 }
 
-core::PlanItem measureGame(const std::string& root, const core::Library& library, std::size_t index) {
+core::PlanItem measureGame(const std::string& root, const core::Library& library, std::size_t index, const Watched& watched) {
     const auto& game = library.games[index];
     core::PlanItem item;
     item.game = index;
     if (!game.bases.empty()) {
-        item.base = measurePackage(root, library.packages[game.bases.front()]);
+        item.base = measurePackage(root, library.packages[game.bases.front()], watched);
     }
     if (!game.updates.empty()) {
-        item.update = measurePackage(root, library.packages[game.updates.front()]);
+        item.update = measurePackage(root, library.packages[game.updates.front()], watched);
     }
     for (const std::size_t dlc : game.dlcs) {
-        item.dlc += measurePackage(root, library.packages[dlc]);
+        item.dlc += measurePackage(root, library.packages[dlc], watched);
     }
     return item;
 }
@@ -74,8 +85,34 @@ SummaryActivity::~SummaryActivity() {
 void SummaryActivity::onReady() {
     setHeader(tr("summary/title"), {});
     addAction(brls::BUTTON_Y, tr("summary/next"), [this] { openQueue(); });
+    addAction(brls::BUTTON_X, tr("library/menu"), [this] { showMenu(); });
+    enableSearch(m_state.services.askText, true);
+    setAction(brls::BUTTON_X, tr("library/menu"), false);
     setAction(brls::BUTTON_Y, tr("summary/next"), false);
     measure();
+}
+
+void SummaryActivity::showMenu() {
+    if (m_items.empty()) {
+        return;
+    }
+    std::vector<MenuItem> items{{tr("app/search_menu"), [this] { search(); }}};
+    if (canContinue()) {
+        items.push_back({tr("summary/remove_all"), [this] { setAllRemoved(true); }});
+    }
+    if (std::any_of(m_items.begin(), m_items.end(), [](const auto& item) { return item.removed; })) {
+        items.push_back({tr("summary/restore_all"), [this] { setAllRemoved(false); }});
+    }
+    openMenu(tr("library/menu"), std::move(items));
+}
+
+void SummaryActivity::setAllRemoved(bool removed) {
+    for (const std::size_t row : visibleRows()) {
+        if (row >= m_special.size() && row - m_special.size() < m_items.size()) {
+            m_items[row - m_special.size()].removed = removed;
+        }
+    }
+    show(focusedRow().value_or(0));
 }
 
 void SummaryActivity::measure() {
@@ -85,26 +122,28 @@ void SummaryActivity::measure() {
     }
     const auto* drive = m_state.drive(m_driveId);
     if (!drive) {
-        setRows({Row{.icon = icon::kDisk, .title = tr("app/drive_removed"), .subtitle = tr("app/drive_removed_detail")}});
+        setMessage({.icon = icon::kDisk, .title = tr("app/drive_removed"), .subtitle = tr("app/drive_removed_detail")});
         return;
     }
     showLoading(tr("summary/measuring"));
     auto cancel = std::make_shared<std::atomic<bool>>(false);
     m_cancel = cancel;
     brls::async([this, cancel, root = drive->root, scan = m_scan, games = m_games, space = m_state.services.storageSpace,
-                 contents = m_state.services.contentsDir] {
+                 contents = m_state.services.contentsDir, watched = Watched{m_state.blocked(), m_state.services.working}] {
         auto items = std::make_shared<std::vector<core::PlanItem>>();
         for (const std::size_t game : games) {
             if (cancel->load()) {
+                watched.working({});
                 return;
             }
-            items->push_back(measureGame(root, scan->library, game));
+            items->push_back(measureGame(root, scan->library, game, watched));
             brls::sync([this, cancel, done = items->size(), total = games.size()] {
                 if (!cancel->load()) {
                     setLoadingDetail(tr("summary/progress", done, total));
                 }
             });
         }
+        watched.working({});
         auto patches = std::make_shared<std::vector<core::Patch>>();
         for (const std::size_t game : games) {
             for (const auto& patch : scan->patches) {
@@ -191,6 +230,7 @@ void SummaryActivity::show(std::size_t focus) {
     }
 
     setAction(brls::BUTTON_Y, tr("summary/next"), canContinue());
+    setAction(brls::BUTTON_X, tr("library/menu"));
 
     std::vector<Row> rows;
     m_special = {Special::Target};
@@ -233,6 +273,9 @@ void SummaryActivity::show(std::size_t focus) {
                         .title = tr("summary/patches_left", patches.left),
                         .subtitle = tr("summary/patches_left_detail"),
                         .tone = Tone::Warning});
+    }
+    for (auto& row : rows) {
+        row.pinned = true;
     }
     for (const auto& item : m_items) {
         const auto& game = m_scan->library.games[item.game];

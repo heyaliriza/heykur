@@ -1,5 +1,7 @@
 #include "platform/title_records.hpp"
 
+#include <vector>
+
 namespace platform {
 namespace {
 
@@ -38,6 +40,51 @@ Result pushApplicationRecord(Service* manager, u64 applicationId, const ContentR
 
 Result invalidateControlCache(Service* manager, u64 applicationId) {
     return serviceDispatchIn(manager, 404, applicationId);
+}
+
+Result setLaunchVersion(u64 applicationId, u32 version) {
+    if (!hosversionAtLeast(6, 0, 0)) return 0;
+    Result rc = avmInitialize();
+    // Servisin oturumları kısa süre dolu olabilir (sphaira da bekleyip yeniden dener).
+    for (int i = 0; i < 10 && rc == MAKERESULT(21, 3); ++i) {
+        svcSleepThread(50'000'000);
+        rc = avmInitialize();
+    }
+    if (R_FAILED(rc)) return rc;
+    rc = avmPushLaunchVersion(applicationId, version);
+    avmExit();
+    return rc;
+}
+
+Result deleteApplicationRecord(Service* manager, u64 applicationId) {
+    return serviceDispatchIn(manager, 27, applicationId);
+}
+
+Result removeInstalledMeta(NcmContentStorage& contents, NcmContentMetaDatabase& metas, const NcmContentMetaKey& key) {
+    std::vector<NcmContentInfo> infos(64);
+    s32 count = 0;
+    for (;;) {
+        const Result rc = ncmContentMetaDatabaseListContentInfo(&metas, &count, infos.data(), static_cast<s32>(infos.size()), &key, 0);
+        if (R_FAILED(rc)) return rc;
+        if (static_cast<std::size_t>(count) < infos.size()) break;
+        infos.resize(infos.size() * 2);
+    }
+    Result rc = ncmContentMetaDatabaseRemove(&metas, &key);
+    if (R_SUCCEEDED(rc)) rc = ncmContentMetaDatabaseCommit(&metas);
+    if (R_FAILED(rc)) return rc;
+    for (s32 i = 0; i < count; ++i) {
+        // Başka bir kaydın da kullandığı içerik silinmez. Biri silinemezse ötekiler yine denenir.
+        const auto& id = infos[static_cast<std::size_t>(i)].content_id;
+        bool orphan = false;
+        Result now = ncmContentMetaDatabaseLookupOrphanContent(&metas, &orphan, &id, 1);
+        if (R_SUCCEEDED(now) && orphan) {
+            now = ncmContentStorageDelete(&contents, &id);
+            bool present = false;
+            if (R_FAILED(now) && R_SUCCEEDED(ncmContentStorageHas(&contents, &present, &id)) && !present) now = 0; // zaten yok
+        }
+        if (R_FAILED(now)) rc = now;
+    }
+    return rc;
 }
 
 } // namespace platform

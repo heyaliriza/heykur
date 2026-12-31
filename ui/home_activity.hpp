@@ -14,6 +14,7 @@ public:
     void onContentAvailable() override;
 
 private:
+    void showCrash();
     void refresh();
     void measureSpace(const platform::UsbDrive& drive);
     void chooseDrive();

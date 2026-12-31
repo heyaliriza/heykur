@@ -2,6 +2,8 @@
 #pragma once
 
 #include "core/installed.hpp"
+#include "core/launch_version.hpp"
+#include "install/removal.hpp"
 
 #include <atomic>
 #include <cstdint>
@@ -24,7 +26,10 @@ struct InstalledGame {
 std::uint32_t listInstalledTitles(core::InstalledTitles& out);
 std::uint32_t listInstalledGames(std::vector<InstalledGame>& out, const std::atomic<bool>& cancel,
                                  const std::function<void(std::size_t done, std::size_t total)>& progress);
-// Oyunu, update'ini, DLC'lerini ve ana ekran simgesini siler. Kayıt dosyalarına dokunmaz.
-std::uint32_t removeInstalledGame(std::uint64_t id);
+// Oyunu, update'ini, DLC'lerini ve ana ekran simgesini siler, sonra konsoldan yeniden
+// okuyup gerçekten gittiğini denetler. Kayıt dosyalarına dokunmaz.
+install::RemovalResult removeInstalledGame(std::uint64_t id);
+// Gereken sürümü kurulu en yeni sürüme eşitler, sonra yeniden okur.
+std::uint32_t repairLaunchVersion(std::uint64_t id, core::LaunchVersion& out);
 
 } // namespace platform

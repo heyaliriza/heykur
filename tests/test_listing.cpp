@@ -107,7 +107,7 @@ int main(int argc, char** argv) {
     const std::pair<std::string, void (*)()> groups[]{{"listing", testListing}, {"library", testLibrary},
                                                       {"shortcut", testShortcut}, {"lists", testLists},
                                                       {"installer", testInstaller}, {"formats", testFormats}, {"queue", testQueue},
-                                                      {"mtp", testMtp}};
+                                                      {"mtp", testMtp}, {"receiver", testReceiver}};
     int ran = 0;
     for (const auto& [name, run] : groups) {
         if (argc < 2 || name == argv[1]) {

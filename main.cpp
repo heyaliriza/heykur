@@ -1,4 +1,5 @@
 #include "platform/alert.hpp"
+#include "platform/crash_guard.hpp"
 #include "platform/installed_games.hpp"
 #include "platform/keyboard.hpp"
 #include "platform/ncm_target.hpp"
@@ -17,6 +18,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <string>
 #include <sys/stat.h>
 
@@ -35,6 +37,8 @@ constexpr const char* kSettingsPath = "sdmc:/switch/toplu-yukleyici/ayarlar.txt"
 constexpr const char* kJournalPath = "sdmc:/switch/toplu-yukleyici/yarim-kalanlar.txt";
 // Ayrı dosya: tarama ile kuyruk aynı anda çalışırsa birbirinin geçici alanını silmesin.
 constexpr const char* kScanJournalPath = "sdmc:/switch/toplu-yukleyici/tarama-kalanlar.txt";
+constexpr const char* kCrashPath = "sdmc:/switch/toplu-yukleyici/kapanma.txt";
+constexpr const char* kBlockedPath = "sdmc:/switch/toplu-yukleyici/sorunlu-paketler.txt";
 constexpr const char* kLogPath = "sdmc:/switch/toplu-yukleyici/log.txt";
 constexpr const char* kOldLogPath = "sdmc:/switch/toplu-yukleyici/log-onceki.txt";
 constexpr const char* kContentsDir = "sdmc:/atmosphere/contents";
@@ -60,6 +64,22 @@ std::FILE* openLog() {
     return file;
 }
 
+// Yakalanmamış istisna uygulamayı kapatmadan önce nedeni kayda geçsin.
+[[noreturn]] void logAndAbort() {
+    try {
+        if (const auto error = std::current_exception()) {
+            std::rethrow_exception(error);
+        }
+        brls::Logger::error("uygulama kapanıyor: bilinmeyen neden");
+    } catch (const std::exception& error) {
+        brls::Logger::error("uygulama kapanıyor: {}", error.what());
+    } catch (...) {
+        brls::Logger::error("uygulama kapanıyor: bilinmeyen istisna");
+    }
+    platform::recordAbort(0xABADu);
+    std::abort();
+}
+
 // Kısayolun açacağı dosya: şu an çalışan .nro.
 std::string ownPath(int argc, char** argv) {
     const std::string path = argc > 0 && argv[0] ? argv[0] : "";
@@ -75,6 +95,7 @@ int main(int argc, char** argv) {
         brls::Logger::setLogOutput(log);
     }
     brls::Logger::setLogLevel(brls::LogLevel::LOG_INFO);
+    std::set_terminate(logAndAbort);
     brls::Platform::APP_LOCALE_DEFAULT = "tr";
     ui::applyTheme();
 
@@ -102,6 +123,9 @@ int main(int argc, char** argv) {
         .speedFile = kSpeedPath,
         .sdRoot = "sdmc:/",
         .settingsFile = kSettingsPath,
+        .crashFile = kCrashPath,
+        .blockedFile = kBlockedPath,
+        .working = platform::setCrashPackage,
         .remount = [&usb](bool writable) { return usb.restart(writable); },
         .installShortcut = [nro = ownPath(argc, argv)] { return shortcut::install(nro); },
         .openPcLink = [](std::uint32_t& rc) { return platform::openMtpDevice(rc); },
@@ -127,6 +151,7 @@ int main(int argc, char** argv) {
         .listInstalledTitles = platform::listInstalledTitles,
         .listInstalledGames = platform::listInstalledGames,
         .removeInstalledGame = platform::removeInstalledGame,
+        .repairLaunchVersion = platform::repairLaunchVersion,
         .playAlert = platform::playAlert,
         .sleep = platform::sleepConsole,
         .askText =
@@ -136,6 +161,7 @@ int main(int argc, char** argv) {
                 }
             },
     });
+    platform::startCrashGuard(std::string(kCrashPath).substr(5)); // eskisi yukarıda okundu
     const ui::StorageWatch storage(state.services.storageSpace);
     ui::registerFrame(storage);
     brls::Application::pushActivity(new ui::HomeActivity(state));

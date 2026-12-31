@@ -11,8 +11,6 @@
 namespace ui {
 namespace {
 
-constexpr std::size_t kNamesInQuestion = 5;
-
 std::string nameOf(const platform::InstalledGame& game) {
     return game.name.empty() ? core::formatTitleId(game.id) : game.name;
 }
@@ -32,14 +30,40 @@ InstalledActivity::~InstalledActivity() {
 }
 
 void InstalledActivity::onReady() {
-    addAction(brls::BUTTON_X, tr("installed/by_name"), [this] {
-        if (!m_games.empty()) {
-            m_byName = !m_byName;
-            show();
-        }
-    });
+    addAction(brls::BUTTON_X, tr("library/menu"), [this] { showMenu(); });
     addAction(brls::BUTTON_Y, tr("installed/remove"), [this] { askRemove(); });
+    enableSearch(m_state.services.askText, true);
     load();
+}
+
+void InstalledActivity::showMenu() {
+    openMenu(tr("library/menu"), {
+                                     {tr("app/search_menu"), [this] { search(); }},
+                                     {tr(m_selected.empty() ? "library/select_all" : "library/select_none"), [this] { toggleAll(); }},
+                                     {tr(m_byName ? "installed/by_size" : "installed/by_name"),
+                                      [this] {
+                                          m_byName = !m_byName;
+                                          show();
+                                      }},
+                                     {m_selected.empty() ? tr("installed/repair_all") : tr("installed/repair", m_selected.size()), [this] { repairVersions(); }},
+                                 });
+}
+
+// Arama açıkken yalnız görünenler seçilir; açık olan oyun kaldırılamaz.
+void InstalledActivity::toggleAll() {
+    if (m_selected.empty()) {
+        for (const std::size_t row : visibleRows()) {
+            if (row < m_games.size() && !m_games[row].running) {
+                m_selected.insert(m_games[row].id);
+            }
+        }
+    } else {
+        m_selected.clear();
+    }
+    for (std::size_t i = 0; i < m_games.size(); ++i) {
+        updateRow(i, gameRow(m_games[i]));
+    }
+    updateControls();
 }
 
 void InstalledActivity::load() {
@@ -68,7 +92,7 @@ void InstalledActivity::load() {
             m_cancel.reset();
             brls::Logger::info("konsolda {} oyun, 0x{:X}", games->size(), rc);
             if (rc) {
-                setRows({Row{.icon = icon::kWarning, .title = tr("installed/read_error", rc), .tone = Tone::Warning}});
+                setMessage({.icon = icon::kWarning, .title = tr("installed/read_error", rc), .tone = Tone::Warning});
                 return;
             }
             m_games = std::move(*games);
@@ -113,7 +137,7 @@ void InstalledActivity::updateControls() {
     }
     const auto count = m_selected.size();
     setChip(count ? tr("installed/selected", count, core::formatBytes(bytes)) : std::string{}, Tone::Warning);
-    setAction(brls::BUTTON_X, tr(m_byName ? "installed/by_size" : "installed/by_name"), !m_games.empty());
+    setAction(brls::BUTTON_X, tr("library/menu"), !m_games.empty());
     setAction(brls::BUTTON_Y, count ? tr("installed/remove_count", count) : tr("installed/remove"), count > 0);
 }
 
@@ -124,14 +148,11 @@ void InstalledActivity::askRemove() {
     if (games.empty()) {
         return;
     }
-    std::string names;
-    for (std::size_t i = 0; i < std::min(games.size(), kNamesInQuestion); ++i) {
-        names += (i ? "\n" : "") + nameOf(games[i]);
+    std::vector<std::string> names;
+    for (const auto& game : games) {
+        names.push_back(core::shortName(nameOf(game), kNameInDialog));
     }
-    if (games.size() > kNamesInQuestion) {
-        names += "\n" + tr("installed/more", games.size() - kNamesInQuestion);
-    }
-    confirm(tr("installed/confirm", games.size(), core::formatBytes(totalBytes(games)), names), tr("installed/remove"),
+    confirm(tr("installed/confirm", games.size(), core::formatBytes(totalBytes(games)), shortList(names)), tr("installed/remove"),
             [this, closed = closedFlag(), games] {
                 if (!closed->load()) {
                     remove(games);
@@ -142,7 +163,7 @@ void InstalledActivity::askRemove() {
 void InstalledActivity::remove(std::vector<platform::InstalledGame> games) {
     struct Outcome {
         std::size_t removed = 0;
-        std::string failed; // ad ve hata kodu, satır satır
+        std::vector<std::string> failed;
     };
     runBusy(
         tr("installed/removing"), true,
@@ -150,10 +171,12 @@ void InstalledActivity::remove(std::vector<platform::InstalledGame> games) {
             Outcome out;
             for (std::size_t i = 0; i < games.size() && !cancel.load(); ++i) {
                 report(nameOf(games[i]), static_cast<float>(i) / static_cast<float>(games.size()));
-                const auto rc = erase(games[i].id);
-                brls::Logger::info("konsoldan kaldır: {} 0x{:X}", core::formatTitleId(games[i].id), rc);
-                if (rc) {
-                    out.failed += "\n" + tr("installed/failed_item", nameOf(games[i]), rc);
+                const auto result = erase(games[i].id);
+                brls::Logger::info("konsoldan kaldır: {} sistem 0x{:X}, doğrudan {}, kalan {}, hata 0x{:X}",
+                                   core::formatTitleId(games[i].id), result.system, result.direct, result.left, result.error);
+                if (!result.ok()) {
+                    const std::string name = core::shortName(nameOf(games[i]), kNameInDialog);
+                    out.failed.push_back(result.error ? tr("installed/failed_item", name, result.error) : tr("installed/still_there", name));
                 } else {
                     ++out.removed;
                 }
@@ -162,12 +185,55 @@ void InstalledActivity::remove(std::vector<platform::InstalledGame> games) {
         },
         [this, closed = closedFlag()](const Outcome& out) {
             if (!out.failed.empty()) {
-                showMessage(tr("installed/failed", out.removed) + "\n" + out.failed);
+                showMessage(tr("installed/failed", out.removed) + "\n\n" + shortList(out.failed));
             } else {
                 brls::Application::notify(tr("installed/removed", out.removed));
             }
             if (!closed->load()) {
                 load();
+            }
+        });
+}
+
+void InstalledActivity::repairVersions() {
+    std::vector<platform::InstalledGame> games;
+    std::copy_if(m_games.begin(), m_games.end(), std::back_inserter(games),
+                 [this](const auto& game) { return m_selected.empty() || m_selected.contains(game.id); });
+    struct Outcome {
+        std::size_t done = 0;
+        std::vector<std::string> notes;
+    };
+    runBusy(
+        tr("installed/repairing"), true,
+        [games, repair = m_state.services.repairLaunchVersion](const std::atomic<bool>& cancel, const auto& report) {
+            Outcome out;
+            for (std::size_t i = 0; i < games.size() && !cancel.load(); ++i) {
+                report(nameOf(games[i]), static_cast<float>(i) / static_cast<float>(games.size()));
+                core::LaunchVersion version;
+                const auto rc = repair(games[i].id, version);
+                brls::Logger::info("sürüm: {} kurulu {}, gereken {}, dlc {}, bilinen {}, 0x{:X}", core::formatTitleId(games[i].id),
+                                   version.installed, version.required, version.dlc, version.known, rc);
+                const std::string name = core::shortName(nameOf(games[i]), kNameInDialog);
+                if (rc) {
+                    out.notes.push_back(tr("installed/failed_item", name, rc));
+                    continue;
+                }
+                ++out.done;
+                switch (core::versionState(version)) {
+                case core::VersionState::Fine: break;
+                case core::VersionState::NeedsNewer: out.notes.push_back(tr("installed/version_dlc", name, version.dlc)); break;
+                case core::VersionState::Refused: out.notes.push_back(tr("installed/version_refused", name)); break;
+                case core::VersionState::NewerKnown: out.notes.push_back(tr("installed/version_known", name, version.known)); break;
+                }
+            }
+            return out;
+        },
+        [](const Outcome& out) {
+            const std::string text = tr("installed/repaired", out.done);
+            if (out.notes.empty()) {
+                brls::Application::notify(text);
+            } else {
+                showMessage(text + "\n\n" + tr("installed/version_left") + "\n" + shortList(out.notes));
             }
         });
 }

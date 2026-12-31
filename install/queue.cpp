@@ -302,7 +302,7 @@ std::optional<Queue> parseQueue(std::string_view text) {
                 job.version = j.at("version").get<std::uint32_t>();
                 job.state = readEnum(j, "state", JobState::Failed);
                 job.skip = readEnum(j, "skip", SkipReason::UpdateFailed);
-                job.failure = {readEnum(j, "step", Step::Record), readEnum(j, "reason", Reason::WriteFailed),
+                job.failure = {readEnum(j, "step", Step::Record), readEnum(j, "reason", Reason::Crashed),
                                j.at("rc").get<Rc>(), j.at("content").get<std::string>()};
                 game.jobs.push_back(std::move(job));
             }
@@ -404,6 +404,13 @@ QueueStop checkQueue(Queue& queue, Target& target, QueueControl& control, const 
             }
             if (control.stop()) {
                 return stopReason(control);
+            }
+            if (hooks.blocked && hooks.blocked(job)) {
+                failJob(job, {Step::Open, Reason::Crashed, 0, job.path});
+                if (hooks.checked) {
+                    hooks.checked(++done, total);
+                }
+                continue;
             }
             if (job.kind == JobKind::Patch) {
                 const auto seen = hooks.measurePatch(job, control.stop());

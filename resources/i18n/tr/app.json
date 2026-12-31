@@ -1,4 +1,8 @@
 {
+  "crashed": "HeyKur geçen sefer beklenmedik biçimde kapandı.",
+  "crashed_package": "Paket: {}\nBu paket şimdilik atlanacak.",
+  "crashed_code": "Ekranın fotoğrafını gönder:\n{} · {}",
+  "task_failed": "Beklenmeyen hata: {}",
   "title": "HeyKur",
   "applet_dialog": "Uygulama applet modunda açıldı.\n\nBu modda bellek kısıtlı olduğu için yükleme yapılmaz. Tam mod için uygulamayı ana ekran simgesinden aç ya da bir oyunu başlatırken R'yi basılı tut.",
   "drive_removed": "Disk çıkarıldı",
@@ -13,5 +17,11 @@
   "remove": "Çıkar",
   "restore": "Geri al",
   "details": "Ayrıntı",
-  "no_storage": "okunamadı"
+  "no_storage": "okunamadı",
+  "more": "ve {} tane daha",
+  "results": "{} sonuç",
+  "search_title": "Listede ara",
+  "search_menu": "Ara (− tuşu)",
+  "no_match": "Eşleşen satır yok",
+  "no_match_detail": "B ile bütün listeye dön"
 }

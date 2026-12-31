@@ -5,6 +5,7 @@
 #include "core/game_view.hpp"
 #include "core/library.hpp"
 #include "core/matching.hpp"
+#include "platform/directory_reader.hpp"
 #include "platform/file_ops.hpp"
 #include "platform/patch_copy.hpp"
 #include "platform/scanner.hpp"
@@ -253,6 +254,51 @@ void testFileOps() {
     CHECK(removed.error == 0 && removed.removed == 6 && !fs::exists(dir / "a"));
     CHECK(platform::removeTree(at("yok"), false, cancel).error == ENOENT);
     CHECK(fs::is_empty(dir) && rmdir(dir.c_str()) == 0);
+}
+
+// Yalnız kendi geçici klasöründe siler. Kök koruması burada denenmez: hatalı
+// olsaydı bilgisayarın diski silinirdi; isModifiablePath ayrıca sınanır.
+void testBulkFiles() {
+    const fs::path dir = tempDir();
+    std::atomic<bool> cancel{false};
+    for (const char* name : {"oyun/Zelda.nsp", "oyun/ek/zelda dlc.nsp", "Zelda Arşiv/not.txt", "Zelda Arşiv/Zelda 2.nsp", "b.nsp", "Zelda.nsp", "._zelda"}) {
+        put(dir / name, "12345");
+    }
+    const auto at = [&dir](const char* name) { return (dir / name).string(); };
+    const auto zelda = [](const std::string& name) { return matchesSearch(name, "ZELDA"); };
+    const auto find = [&](const char* folder, std::size_t limit) { return platform::findFiles(dir.string(), folder, zelda, limit, cancel); };
+
+    const auto all = find("", 100);
+    std::set<std::string> paths;
+    for (const auto& file : all.files) paths.insert(file.path);
+    CHECK(paths == std::set<std::string>({"oyun/Zelda.nsp", "oyun/ek/zelda dlc.nsp", "Zelda Arşiv", "Zelda Arşiv/Zelda 2.nsp", "Zelda.nsp"}));
+    CHECK(!all.more && !all.error && all.failedFolders == 0);
+    CHECK(find("oyun", 100).files.size() == 2 && find("", 5).files.size() == 5 && !find("", 5).more);
+    CHECK(find("", 2).files.size() == 2 && find("", 2).more && find("yok", 5).error == ENOENT);
+    cancel = true;
+    CHECK(find("", 100).cancelled);
+    cancel = false;
+
+    CHECK(shortName("kısa.nsp", 8) == "kısa.nsp" && shortName("Şöğüş İçin Uzun Ad.nsp", 12) == "Şöğüş …d.nsp");
+    const PathSet selected({"Zelda ARŞİV", "Ç", "b.nsp", "ums0:/x/y"});
+    CHECK(selected.covers("ç") && selected.covers("ç/a/b") && selected.coversParent("ç/a/b") && !selected.coversParent("ç") && !selected.covers("ça"));
+    CHECK(selected.covers("B.NSP") && !selected.covers("b.nsp2") && selected.coversParent("ums0:/x/y/z") && !selected.covers("ums0:/x"));
+
+    const std::vector<platform::Target> targets{{at("oyun"), true}, {at("yok.nsp"), false}, {at("b.nsp"), false}, {at("Zelda Arşiv"), true}};
+    CHECK(platform::measureAll(targets, cancel).error == ENOENT);
+    const auto size = platform::measureAll({targets[0], targets[2], targets[3]}, cancel);
+    CHECK(size.error == 0 && size.files == 5 && size.dirs == 3 && size.bytes == 25);
+    cancel = true;
+    CHECK(platform::measureAll({targets[2]}, cancel).error == ECANCELED);
+    const auto stopped = platform::removeAll(targets, cancel);
+    CHECK(stopped.cancelled && stopped.done == 0 && fs::exists(dir / "b.nsp") && fs::exists(dir / "oyun/Zelda.nsp"));
+    cancel = false;
+    std::size_t last = 0;
+    const auto removed = platform::removeAll(targets, cancel, [&last](std::size_t target, std::uint64_t) { last = target; });
+    CHECK(removed.done == 3 && removed.removed == 8 && last == 4 && !removed.cancelled); // silinemeyen ötekileri durdurmaz
+    CHECK(removed.failed.size() == 1 && removed.failed[0].first == at("yok.nsp") && removed.failed[0].second == ENOENT);
+    CHECK(std::distance(fs::directory_iterator(dir), {}) == 2 && fs::remove(dir / "Zelda.nsp") && fs::remove(dir / "._zelda")); // seçilmeyenler duruyor
+    CHECK(rmdir(dir.c_str()) == 0);
 }
 
 void testPatches() {
@@ -630,6 +676,7 @@ void testLibrary() {
     testCache();
     testNames();
     testFileOps();
+    testBulkFiles();
     testScanner();
     testScanIdentity();
     testPatches();

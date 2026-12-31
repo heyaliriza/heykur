@@ -7,10 +7,11 @@ Bütün ekranlar, kurallar ve dosya biçimleri. Kısa anlatım ana sayfada.
 - [Kurulum](#kurulum)
 - [Toplu yükleme](#toplu-yükleme)
 - [Oyunlar ekranı](#oyunlar-ekranı)
+- ["Yeni sürümü var" uyarısı](#oyun-açılırken-yeni-sürümü-var-uyarısı)
 - [Yüklü oyunlar: konsoldan kaldırma](#yüklü-oyunlar-konsoldan-kaldırma)
 - [Ayarlar: bitince haber ver](#ayarlar-bitince-haber-ver)
 - [Türkçe yamalar](#türkçe-yamalar)
-- [PC bağlantısı](#pc-bağlantısı)
+- [PC bağlantısı ve kabloyla oyun yükleme](#pc-bağlantısı)
 - [Tek paket yükleme](#tek-paket-yükleme)
 - [Sıkıştırılmış paketler ve oyun kartı dökümleri](#sıkıştırılmış-paketler-ve-oyun-kartı-dökümleri)
 - [Liste formatı](#liste-formatı)
@@ -23,7 +24,10 @@ Bütün ekranlar, kurallar ve dosya biçimleri. Kısa anlatım ana sayfada.
 3. USB diski tak. Dock'taki USB girişi ya da OTG adaptörü kullanılabilir.
 4. İstersen uygulamada **Ana ekrana ekle**'yi seç (aşağıya bak).
 
-Hata kaydı: `sdmc:/switch/toplu-yukleyici/log.txt` (bir önceki açılışınki `log-onceki.txt`)
+Hata kaydı: `sdmc:/switch/toplu-yukleyici/log.txt` (bir önceki açılışınki `log-onceki.txt`). Uygulama kapanırsa son "paket açılıyor" ya da
+"boyut ölçülüyor" satırı hangi dosyada kaldığını gösterir.
+Sonraki açılışta neden ekranda yazar; o sırada işlenen paket atlanır, diğerleri yüklenir. Kuyruk bitince **Hatalıları dene**
+atlananı da dener
 
 ### Ana ekran kısayolu
 
@@ -46,12 +50,25 @@ okunur olur.
 
 | Tuş | Dosyalar | Oyunlar | Eşleşme |
 |---|---|---|---|
-| A / dokunma | Klasörü aç | Oyunu seç / çıkar | Aday seç |
-| B | Üst klasör, kökte ana sayfa | Aramayı kapat, taramayı durdur, ana sayfa | Liste seçimi |
-| X | İşlemler (adlandır, taşı, sil) | Menü (ara, tümünü seç, liste kaydet, sırala, paketler, yeniden tara, tanınmayan) | Yeniden tara |
-| Y | Düzenlemeyi aç/kapat, taşırken "Buraya taşı" | Seçilenleri yükle; seçim yoksa odaktaki oyunu | Boyut özeti |
-| R / − | | Eksikleri seç / oyun ara | |
+| A / dokunma | Klasörü aç, dosyayı seç; seçim varken klasörü de seçer | Oyunu seç / çıkar | Aday seç |
+| B | Seçimi kaldır, aramayı kapat, üst klasör, kökte ana sayfa | Aramayı kapat, taramayı durdur, ana sayfa | Aramayı kapat, liste seçimi |
+| X | Menü (adlandır, taşı, sil, tümünü seç, ara) | Menü (ara, tümünü seç, liste kaydet, sırala, paketler, yeniden tara, tanınmayan) | Yeniden tara |
+| Y | Düzenlemeyi aç / bitir, taşırken "Buraya taşı" | Seçilenleri yükle; seçim yoksa odaktaki oyunu | Boyut özeti |
+| R | Odaktaki klasörü ya da dosyayı seç | Eksikleri seç | |
+| − | Bu klasörde ve alt klasörlerinde ara | Oyun ara | Satır ara |
 | + | Çıkış | Çıkış | Çıkış |
+
+### Arama ve toplu seçim
+
+- **Dosyalar:** − bulunduğun klasörden aşağıya doğru arar, kökte bütün diski. En çok
+  1000 sonuç gösterir. Seçilenler birlikte taşınır ya da silinir; silmeden önce adlar,
+  dosya sayısı ve toplam boyut gösterilir. Silinemeyen ya da taşınamayan öğe ötekileri
+  durdurmaz, sonunda adıyla söylenir. Başka klasöre geçince seçim bırakılır.
+- **Yüklü oyunlar, Türkçe yamalar, Liste seç, Son liste:** X menüsünde "Ara" ve toplu
+  seçim var. Arama açıkken "Tümünü seç" yalnız görünenleri seçer.
+- **Liste seç:** R ile birkaç liste seçilir, Y hepsini tek liste gibi açar.
+- Eşleşme, yükleme kuyruğu ve Tanınmayan listesinde de − arar.
+- Arama yalnız ada bakar. B aramayı kapatır.
 
 ### Tarama kuralları
 
@@ -106,11 +123,22 @@ uyarı yoksa yükleme kendiliğinden başlar.
     disk yalnız bu dosya yazılırken yazılabilir olur. Var olan listenin üzerine yazmaz.
   - **SD karta:** yalnız bu konsolda görünür.
 
+## Oyun açılırken "yeni sürümü var" uyarısı
+
+Konsol her oyun için gereken en düşük sürümü ayrıca saklar. Kurulumdan sonra bu kayıt yüklü en yeni
+sürüme eşitlenir. Önceden kurulmuş oyunlar için: Yüklü oyunlar → **X** → **Sürüm uyarısını düzelt**
+(seçili oyunlar, seçim yoksa hepsi). Uyarı şu iki durumda sürebilir, ikisinde de çözüm daha yeni update dosyasıdır:
+
+- Yüklü DLC, yüklü update'ten daha yenisini istiyordur.
+- Konsol internete bağlanıp daha yeni bir update olduğunu öğrenmiştir. Bu durumda oyun yine başlatılabilir.
+
 ## Yüklü oyunlar: konsoldan kaldırma
 
 Konsoldaki oyunları kapladıkları yere göre sıralar. **A** ile seç, **Y** ile kaldır. Ad ve boyut
 gösterilip onay istenir. Oyun, update'i, DLC'leri ve ana ekran simgesi silinir, geri alınamaz. Kayıt
-dosyalarına ve USB diske dokunulmaz. Şu an açık olan oyun kaldırılamaz. SD karttaki Türkçe yama
+dosyalarına ve USB diske dokunulmaz. Kaldırdıktan sonra konsol yeniden okunur: sistem "tamam" deyip
+bir şey bıraktıysa kalan paketler doğrudan silinir. Yine de duran oyun "kaldırıldı" sayılmaz, adıyla
+yazılır; ayrıntı `log.txt` dosyasındaki "konsoldan kaldır" satırındadır. Şu an açık olan oyun kaldırılamaz. SD karttaki Türkçe yama
 dosyaları yerinde kalır.
 
 ## Ayarlar: bitince haber ver
@@ -139,9 +167,22 @@ adındaki Title ID'den bulunur: `0100XXXXXXXXXXXX/romfs` ya da `Oyun TR [0100XXX
 
 ## PC bağlantısı
 
-Uygulamanın içindedir, ek program gerekmez. Ana sayfa → PC bağlantısı açıkken konsolu USB-C ile
+![Bilgisayardan atılan oyun yüklenirken](gorseller/pc-yukleme.png)
+
+Uygulamanın içindedir, Windows'ta ek program gerekmez. Ana sayfa → PC bağlantısı açıkken konsolu USB-C ile
 PC'ye tak; SD kart PC'de MTP cihazı olarak görünür. Listeler `switch/toplu-yukleyici/lists/`
 klasörüne atılır. Ekrandan çıkınca bağlantı kapanır.
+
+**Oyun yükleme:** PC'de SD kartın yanında ikinci bir sürücü görünür: **SD karta yükle**. İçine atılan
+NSP, NSZ, XCI ve XCZ dosyaları (klasör de olabilir) kopyalanmaz, doğrudan kurulur.
+
+- Dosyalar hangi sırayla gelirse gelsin konsola base → update → DLC sırasıyla kaydedilir. Base'i ne
+  yüklü ne de gelmiş update bekletilir; ekrandan base gelmeden çıkılırsa silinir.
+- DLC, arkasından update gelebileceği için son dosyadan 3 saniye sonra kaydedilir.
+- SHA-256 denetimi burada da kapatılamaz; bozuk ya da yarım gelen dosyadan konsolda iz kalmaz.
+- Bölünmüş paketler (00, 01, ...) bu yolla yüklenmez. Applet modunda sürücü görünmez.
+
+SD kart sürücüsü:
 
 - Yalnız SD kart görünür; USB diski doğrudan PC'ye tak.
 - Dosya önce `.yarim` adıyla yazılır, tamamlanınca asıl adını alır.

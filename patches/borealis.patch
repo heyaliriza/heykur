@@ -39,11 +39,33 @@ index 1283138..dff7c20 100644
      last->hide([last, cb, free]()
          {
 diff --git a/library/lib/core/thread.cpp b/library/lib/core/thread.cpp
-index 3a5162b..195a7f1 100644
+index 3a5162b..d0ada18 100644
 --- a/library/lib/core/thread.cpp
 +++ b/library/lib/core/thread.cpp
-@@ -204,7 +204,7 @@ void* Threading::task_loop(void* a)
-             task();
+@@ -16,6 +16,8 @@
+ 
+ #include <libretro-common/retro_timers.h>
+ 
++#include <borealis/core/application.hpp>
++#include <borealis/core/i18n.hpp>
+ #include <borealis/core/logger.hpp>
+ #include <borealis/core/thread.hpp>
+ #include <exception>
+@@ -201,10 +203,19 @@ void* Threading::task_loop(void* a)
+ 
+         for (auto task : m_tasks_copy)
+         {
+-            task();
++            // An exception leaving this thread would terminate the whole app.
++            try
++            {
++                task();
++            }
++            catch (const std::exception& e)
++            {
++                Logger::error("error: async task: {}", e.what());
++                sync([what = std::string(e.what())] { Application::notify(getStr("app/task_failed", what)); });
++            }
          }
  
 -        retro_sleep(500);
