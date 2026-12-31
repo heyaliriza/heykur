@@ -121,13 +121,7 @@ flowchart TB
 
 ## 🧪 Durum
 
-Uygulama geliştirme aşamasında. **0.9.4 gerçek konsolda henüz denenmedi**; konsol denemeleri önceki sürümlerle yapıldı:
-
-| Özellik | Birim testi | Konsolda |
-|---|:---:|:---:|
-| USB tarama, NSP yükleme, Türkçe yama | ✅ | ✅ önceki sürümde |
-| Yüklü işareti, arama, liste kaydetme, bildirim, oyun kaldırma (0.9.0) | ✅ | ⏳ henüz denenmedi |
-| Kimliği adında yazmayan paketler, çok oyunlu kartlar, USB hatasında yeniden deneme (0.9.4) | ✅ | ⏳ henüz denenmedi |
+**0.9.4 gerçek konsolda denendi ve çalışıyor.** Her sürüm ayrıca birim testlerinden geçiyor. Geliştirme sürüyor.
 
 > [!WARNING]
 > Önemli kayıtlarını yedeklemeden kullanma. Sorun olursa `sdmc:/switch/toplu-yukleyici/log.txt` dosyasıyla birlikte [bildir](https://github.com/heyaliriza/heykur/issues).
